@@ -19,4 +19,10 @@ class TabsTest {
     val tabs = listOf(Opened("pc", "gemma4_developer_1"), Opened("pc", "short"))
     assertEquals(listOf("gemm_1", "short"), tabLabels(tabs, hosts))
   }
+
+  @Test
+  fun switchingKeepsTheOrder() {
+    val sessions = listOf(Opened("pc", "a"), Opened("pc", "b"), Opened("pc", "c"))
+    assertEquals(sessions, tabOrder(Opened("pc", "c"), sessions))
+  }
 }

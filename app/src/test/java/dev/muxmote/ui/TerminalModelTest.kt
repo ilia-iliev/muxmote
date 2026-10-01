@@ -58,7 +58,7 @@ class TerminalModelTest {
   private val model = newModel()
 
   /** Another model on the same session, as after Back and a re-tap or a recreated activity. */
-  private fun newModel() = TerminalModel(tmux, session, lock, { load() }, { saved = it }, appScope).apply { resize(Grid(30, 10)) }
+  private fun newModel() = TerminalModel(tmux, session, lock, { load() }, { saved = it }, appScope, emptyList()).apply { resize(Grid(30, 10)) }
 
   private fun texts() = model.lines.map { it.text }
 

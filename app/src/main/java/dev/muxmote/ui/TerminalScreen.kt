@@ -94,7 +94,7 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TerminalScreen(app: MuxmoteApp, host: Host, session: String, topBar: @Composable () -> Unit, onSent: () -> Unit) {
-  val model = remember { TerminalModel(app.tmux(host), session, app.sessionLocks[host.id, session], { app.paneCache.load(host, session) }, { app.paneCache.save(host, session, it) }, app.scope) }
+  val model = remember { TerminalModel(app.tmux(host), session, app.sessionLocks[host.id, session], { app.paneCache.load(host, session) }, { app.paneCache.save(host, session, it) }, app.scope, app.paneCache.peek(host, session)?.lines.orEmpty()) }
   val shortcuts by app.settings.shortcuts.flow.collectAsState()
   val fontSize by app.settings.fontSize.flow.collectAsState()
   val resumed = isResumed()
@@ -190,7 +190,8 @@ fun TerminalScreen(app: MuxmoteApp, host: Host, session: String, topBar: @Compos
 
 @Composable
 private fun TerminalLines(lines: List<Line>, screenRows: Int, rows: Int, textStyle: TextStyle, onTap: () -> Unit) {
-  val list = rememberLazyListState()
+  // Starts at the bottom, so the first frame doesn't show the top of the history.
+  val list = rememberLazyListState(followTop(lines, screenRows, rows))
   var follow by remember { mutableStateOf(true) }
   val lastText by rememberUpdatedState(lines.lastText)
   // Following means the newest text is in view; only the user's scrolling changes it.

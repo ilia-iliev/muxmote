@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -21,8 +22,6 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import dev.muxmote.data.Opened
-import dev.muxmote.data.opened
-import dev.muxmote.data.order
 import dev.muxmote.theme.MuxmoteTheme
 import dev.muxmote.ui.Finished
 import dev.muxmote.ui.SessionBar
@@ -32,6 +31,7 @@ import dev.muxmote.ui.SettingsScreen
 import dev.muxmote.ui.TailscaleOverlay
 import dev.muxmote.ui.TerminalScreen
 import dev.muxmote.ui.isResumed
+import dev.muxmote.ui.tabOrder
 import kotlinx.serialization.json.Json
 
 /** Keeps the open session across activity recreation and process death. */
@@ -50,10 +50,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun App(app: MuxmoteApp) {
   val hosts by app.settings.hosts.flow.collectAsState()
-  val recents by app.settings.recents.flow.collectAsState()
   val tailscaleUp by app.tailscale.connected.collectAsState()
   val resumed = isResumed()
   val scope = rememberCoroutineScope()
+  // Outside the keyed screen, so switching sessions doesn't scroll the tabs back.
+  val tabScroll = rememberScrollState()
   val sessions = remember { SessionsModel(app::tmux, scope) }
   val finished = remember { Finished({ tab -> app.settings.hosts.value.find { it.id == tab.hostId }?.let(app::tmux) }, app.sessionLocks, scope) }
   // Starts on the last session opened; hosts that fail to load add no tabs, and a dot in the bar says why.
@@ -61,7 +62,7 @@ private fun App(app: MuxmoteApp) {
   var settings by rememberSaveable { mutableStateOf(false) }
   val host = open?.let { o -> hosts.find { it.id == o.hostId } }
   val current = open?.takeIf { host != null }
-  val tabs = recents.order((listOfNotNull(current) + sessions.opened(hosts)).distinct())
+  val tabs = tabOrder(current, sessions.opened(hosts))
 
   LaunchedEffect(resumed, hosts, tailscaleUp, current) { if (resumed) sessions.refresh(hosts) }
   // With nothing open (first run, or its machine deleted), the first session to load opens.
@@ -74,10 +75,7 @@ private fun App(app: MuxmoteApp) {
   }
   BackHandler(settings) { settings = false }
 
-  val topBar = @Composable { SessionBar(tabs, hosts, sessions.failures(hosts), finished.done, current, onSwitch = { tab, scrolled ->
-    open = tab
-    if (scrolled) app.settings.recents.value = recents.opened(tab)
-  }, onSettings = { settings = true }) }
+  val topBar = @Composable { SessionBar(tabs, hosts, sessions.failures(hosts), finished.done, current, tabScroll, onSwitch = { open = it }, onSettings = { settings = true }) }
   Box {
     when {
       settings -> SettingsScreen(app, onBack = { settings = false })

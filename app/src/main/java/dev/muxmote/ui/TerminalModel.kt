@@ -61,13 +61,15 @@ class TerminalModel(
   private val load: () -> PaneState,
   private val save: (PaneState) -> Unit,
   private val scope: CoroutineScope,
+  /** Shown until the cache loads, so a session in memory draws on the first frame. */
+  initial: List<Line>,
 ) {
   private val wake = Channel<Unit>(Channel.CONFLATED)
   private val sends = Mutex()
   private var mirror: PaneMirror? = null
   private var size: Grid? = null
   private var applied: Grid? = null
-  var lines by mutableStateOf(emptyList<Line>())
+  var lines by mutableStateOf(initial)
     private set
   private var pollError by mutableStateOf<String?>(null)
   private var sendError by mutableStateOf<String?>(null)

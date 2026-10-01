@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
@@ -33,6 +33,9 @@ import dev.muxmote.data.Host
 import dev.muxmote.data.Opened
 import dev.muxmote.remote.hostTag
 
+/** Every session in host and tmux order, plus [current] while its host is still loading. */
+internal fun tabOrder(current: Opened?, sessions: List<Opened>) = (sessions + listOfNotNull(current)).distinct()
+
 /** Session names, shortened, with the host's tag on names that more than one host has. */
 internal fun tabLabels(tabs: List<Opened>, hosts: List<Host>) =
   tabs.map { tab ->
@@ -46,15 +49,15 @@ internal fun tabLabels(tabs: List<Opened>, hosts: List<Host>) =
 private fun abbreviated(name: String) = if (name.length <= 6) name else name.take(4) + name.takeLast(2)
 
 /**
- * The session tabs, with settings on the right. [onSwitch] says whether the bar was scrolled to reach the tab. An amber dot marks a tab whose answer to a prompt from the phone finished while the user was away.
+ * The session tabs, with settings on the right. An amber dot marks a tab whose answer to a prompt from the phone finished while the user was away.
  * A red dot before settings means some machines failed to load; tapping it says why.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SessionBar(tabs: List<Opened>, hosts: List<Host>, failures: List<Pair<Host, String>>, done: List<Opened>, current: Opened?, onSwitch: (Opened, Boolean) -> Unit, onSettings: () -> Unit) {
+fun SessionBar(tabs: List<Opened>, hosts: List<Host>, failures: List<Pair<Host, String>>, done: List<Opened>, current: Opened?, scroll: ScrollState, onSwitch: (Opened) -> Unit, onSettings: () -> Unit) {
   var showFailures by remember { mutableStateOf(false) }
   TopAppBar(
-    title = { SessionTabs(tabs, hosts, done, current, onSwitch) },
+    title = { SessionTabs(tabs, hosts, done, current, scroll, onSwitch) },
     actions = {
       if (failures.isNotEmpty()) IconButton(onClick = { showFailures = true }) { StatusDot(MaterialTheme.colorScheme.error) }
       IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Settings") }
@@ -84,13 +87,12 @@ private fun FailuresDialog(failures: List<Pair<Host, String>>, onClose: () -> Un
 }
 
 @Composable
-private fun SessionTabs(tabs: List<Opened>, hosts: List<Host>, done: List<Opened>, current: Opened?, onSwitch: (Opened, Boolean) -> Unit) {
-  val scroll = rememberScrollState()
+private fun SessionTabs(tabs: List<Opened>, hosts: List<Host>, done: List<Opened>, current: Opened?, scroll: ScrollState, onSwitch: (Opened) -> Unit) {
   Row(Modifier.horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
     tabs.zip(tabLabels(tabs, hosts)).forEach { (tab, label) ->
       val selected = tab == current
       Surface(
-        onClick = { onSwitch(tab, scroll.value > 0) },
+        onClick = { onSwitch(tab) },
         enabled = !selected,
         shape = CircleShape,
         color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,

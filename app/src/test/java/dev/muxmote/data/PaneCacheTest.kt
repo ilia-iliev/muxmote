@@ -94,4 +94,15 @@ class PaneCacheTest {
     assertEquals(listOf(host.id), dir.list()!!.toList())
     assertEquals(state("kept"), cache.load(host, "main"))
   }
+
+  @Test
+  fun keepsRecentPanesInMemory() {
+    cache.save(host, "saved", state("saved"))
+    PaneCache(dir).let { other ->
+      assertEquals(null, other.peek(host, "saved"))
+      other.load(host, "saved")
+      assertEquals(state("saved"), other.peek(host, "saved"))
+    }
+    assertEquals(state("saved"), cache.peek(host, "saved"))
+  }
 }
