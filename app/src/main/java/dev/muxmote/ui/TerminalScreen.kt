@@ -40,6 +40,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -93,7 +94,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TerminalScreen(app: MuxmoteApp, host: Host, session: String, topBar: @Composable () -> Unit, onSent: () -> Unit) {
+fun TerminalScreen(app: MuxmoteApp, host: Host, session: String, topBar: @Composable () -> Unit, onSent: () -> Unit, onNew: (String) -> Unit) {
   val model = remember { TerminalModel(app.tmux(host), session, app.sessionLocks[host.id, session], { app.paneCache.load(host, session) }, { app.paneCache.save(host, session, it) }, app.scope, app.paneCache.peek(host, session)?.lines.orEmpty()) }
   val shortcuts by app.settings.shortcuts.flow.collectAsState()
   val fontSize by app.settings.fontSize.flow.collectAsState()
@@ -161,7 +162,7 @@ fun TerminalScreen(app: MuxmoteApp, host: Host, session: String, topBar: @Compos
           // Drawn over the rows, so an error coming and going doesn't resize the window.
           model.error?.let { ErrorBar(it) }
         }
-        ShortcutBar(shortcuts, model::keys, { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+        ShortcutBar(shortcuts, model::keys, { scope.launch { model.newSession(host.directory)?.let(onNew) } }, { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
           pickFile { text.insertWord("@$it") }
         }
         InputBar(
@@ -245,8 +246,9 @@ private fun Keycap(onClick: () -> Unit, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ShortcutBar(shortcuts: List<Shortcut>, onKey: (Shortcut) -> Unit, onImage: () -> Unit, onFile: () -> Unit) {
+private fun ShortcutBar(shortcuts: List<Shortcut>, onKey: (Shortcut) -> Unit, onNew: () -> Unit, onImage: () -> Unit, onFile: () -> Unit) {
   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Keycap(onNew) { Icon(Icons.Filled.Add, "New session", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) }
     Keycap(onImage) { Icon(painterResource(R.drawable.ic_image), "Attach image", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary) }
     Keycap(onFile) { Text("@", style = MaterialTheme.typography.labelLarge, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.primary) }
     shortcuts.forEach { shortcut -> Keycap({ onKey(shortcut) }) { Text(shortcut.label, style = MaterialTheme.typography.labelLarge, fontFamily = FontFamily.Monospace) } }

@@ -112,6 +112,9 @@ class TerminalModel(
   /** Copies [png] to the host and returns its path there, or null after showing the error. */
   suspend fun upload(png: ByteArray) = fetch { tmux.upload(png) }
 
+  /** Starts a session in [directory] and returns its name, or null after showing the error. */
+  suspend fun newSession(directory: String) = fetch { tmux.newSession(directory) }
+
   /** The files around the pane's working directory, or null after showing the error. */
   suspend fun files() = fetch { tmux.files(session) }
 

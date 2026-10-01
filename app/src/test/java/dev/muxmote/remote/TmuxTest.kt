@@ -267,4 +267,22 @@ class TmuxTest(kind: String) {
     assertEquals((1..10).map { "tick$it" }, mirror.state.lines.texts().filter { it.startsWith("tick") })
     assertEquals((mirror.wideNumbers().first()..300).toList(), mirror.wideNumbers())
   }
+
+  private suspend fun paneDirectory(session: String) = shell.run("tmux display -p -t ${target(session)} '#{pane_current_path}'").trim()
+
+  @Test
+  fun newSessionStartsInTheDirectory() = runBlocking {
+    startSession()
+    val created = tmux.newSession("/tmp")
+    assertTrue(created in tmux.sessions().map { it.name })
+    assertEquals("/tmp", paneDirectory(created))
+  }
+
+  @Test
+  fun newSessionExpandsTheTildeAndDefaultsToHome() = runBlocking {
+    startSession()
+    val home = shell.run("printf %s \"\$HOME\"")
+    assertEquals(home, paneDirectory(tmux.newSession("")))
+    assertEquals(home, paneDirectory(tmux.newSession("~")))
+  }
 }

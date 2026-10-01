@@ -80,7 +80,7 @@ private fun App(app: MuxmoteApp) {
     when {
       settings -> SettingsScreen(app, onBack = { settings = false })
       // Keyed so switching sessions starts a fresh screen, and the old one hands its window back.
-      host != null && current != null -> key(host, current) { TerminalScreen(app, host, current.session, topBar, onSent = { finished.sent(current) }) }
+      host != null && current != null -> key(host, current) { TerminalScreen(app, host, current.session, topBar, onSent = { finished.sent(current) }, onNew = { open = Opened(host.id, it) }) }
       else -> SessionsScreen(app, sessions, topBar, onSettings = { settings = true })
     }
     // Settings stay usable, so machines can be edited while offline.

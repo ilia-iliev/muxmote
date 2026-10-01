@@ -12,7 +12,9 @@ import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
-@Serializable data class Host(val name: String, val address: String, val user: String, val id: String = UUID.randomUUID().toString())
+/** [directory] is where new sessions start; blank means home. */
+@Serializable
+data class Host(val name: String, val address: String, val user: String, val id: String = UUID.randomUUID().toString(), val directory: String = "")
 
 /** Deletes the entries of [dir], named by host id, whose host is not in [hosts]. The directory may not exist yet. */
 fun retainHosts(dir: File, hosts: List<Host>) = dir.listFiles().orEmpty().filter { it.name !in hosts.map(Host::id) }.forEach { it.deleteRecursively() }

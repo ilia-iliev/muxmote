@@ -97,14 +97,14 @@ private fun <T> Setting<List<T>>.fields(
 private fun Setting<List<Host>>.hostFields(index: Int?) =
   fields(
     "machine",
-    listOf("Address (MagicDNS or IP)", "User", "Name (optional)"),
+    listOf("Address (MagicDNS or IP)", "User", "Name (optional)", "Start directory (default ~)"),
     index,
-    { listOf(it.address, it.user, it.name) },
-    new = listOf("", value.lastOrNull()?.user.orEmpty(), ""),
-    optional = setOf(2),
-  ) { old, (address, user, name) ->
+    { listOf(it.address, it.user, it.name, it.directory) },
+    new = listOf("", value.lastOrNull()?.user.orEmpty(), "", ""),
+    optional = setOf(2, 3),
+  ) { old, (address, user, name, directory) ->
     val named = name.ifEmpty { shortName(address) }
-    old?.copy(name = named, address = address, user = user) ?: Host(named, address, user)
+    old?.copy(name = named, address = address, user = user, directory = directory) ?: Host(named, address, user, directory = directory)
   }
 
 private fun Setting<List<Shortcut>>.shortcutFields(index: Int?) =

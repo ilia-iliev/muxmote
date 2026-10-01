@@ -59,6 +59,17 @@ class Tmux(private val shell: Shell) {
     sh("$TMUX resize-window -t $t -x $cols -y $rows \\; set-option -w -t $t fill-character ' '")
   }
 
+  /** Starts a detached session in [directory] (blank means home, a leading `~` is expanded) and returns its name. */
+  suspend fun newSession(directory: String): String {
+    val dir =
+      when {
+        directory.isEmpty() -> ""
+        directory.startsWith("~") -> "\"\$HOME\"" + quote(directory.drop(1))
+        else -> quote(directory)
+      }
+    return sh("cd $dir && $TMUX new-session -d -P -F '#{session_name}' -c \"\$PWD\"").trim()
+  }
+
   /** Hands the window size back to the attached clients. */
   suspend fun restoreSize(session: String) {
     val t = target(session)
