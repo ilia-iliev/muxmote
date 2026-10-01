@@ -94,7 +94,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TerminalScreen(app: MuxmoteApp, host: Host, session: String, topBar: @Composable () -> Unit, onSent: () -> Unit, onNew: (String) -> Unit) {
+fun TerminalScreen(app: MuxmoteApp, host: Host, session: String, topBar: @Composable () -> Unit, onSent: () -> Unit, onNew: (String) -> Unit, onClosed: () -> Unit) {
   val model = remember { TerminalModel(app.tmux(host), session, app.sessionLocks[host.id, session], { app.paneCache.load(host, session) }, { app.paneCache.save(host, session, it) }, app.scope, app.paneCache.peek(host, session)?.lines.orEmpty()) }
   val shortcuts by app.settings.shortcuts.flow.collectAsState()
   val fontSize by app.settings.fontSize.flow.collectAsState()
@@ -132,7 +132,13 @@ fun TerminalScreen(app: MuxmoteApp, host: Host, session: String, topBar: @Compos
       }
   }
 
-  LaunchedEffect(resumed) { if (resumed) model.poll() }
+  val closed by rememberUpdatedState(onClosed)
+  LaunchedEffect(resumed) {
+    if (resumed) {
+      model.poll()
+      closed()
+    }
+  }
 
   Scaffold(topBar = topBar) { padding ->
     Box(Modifier.padding(padding).consumeWindowInsets(padding).imePadding().fillMaxSize()) {

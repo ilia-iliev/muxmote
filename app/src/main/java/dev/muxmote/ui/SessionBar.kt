@@ -45,8 +45,12 @@ internal fun tabLabels(tabs: List<Opened>, hosts: List<Host>) =
     if (clash && host != null) "$name(${hostTag(host.address)})" else name
   }
 
-/** Keeps the start and end of a long name, e.g. `gemma4_developer_1` → `gemm_1`. */
-private fun abbreviated(name: String) = if (name.length <= 6) name else name.take(4) + name.takeLast(2)
+/** Uses six characters, reserving room for trailing digits, e.g. `gemma_4_737` → `gem737`. */
+private fun abbreviated(name: String): String {
+  if (name.length <= 6) return name
+  val digits = name.takeLastWhile { it.isDigit() }
+  return name.take((6 - digits.length).coerceAtLeast(0)) + digits
+}
 
 /**
  * The session tabs, with settings on the right. An amber dot marks a tab whose answer to a prompt from the phone finished while the user was away.

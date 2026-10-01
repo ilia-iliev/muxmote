@@ -11,13 +11,26 @@ class TabsTest {
   @Test
   fun onlyClashingNamesGetTheHostTag() {
     val tabs = listOf(Opened("pc", "muxmote"), Opened("mac", "muxmote"), Opened("mac", "rsna_knee"))
-    assertEquals(listOf("muxmte(86)", "muxmte(100)", "rsnaee"), tabLabels(tabs, hosts))
+    assertEquals(listOf("muxmot(86)", "muxmot(100)", "rsna_k"), tabLabels(tabs, hosts))
   }
 
   @Test
-  fun longNamesKeepTheirStartAndEnd() {
-    val tabs = listOf(Opened("pc", "gemma4_developer_1"), Opened("pc", "short"))
-    assertEquals(listOf("gemm_1", "short"), tabLabels(tabs, hosts))
+  fun longNamesKeepTrailingDigitsWithinSixCharacters() {
+    val names = listOf("gemma_4_737", "gemma28888b", "rsna_knee_1", "rsnaa_knee_1", "gemma4_developer_1")
+    val tabs = names.map { Opened("pc", it) }
+    assertEquals(listOf("gem737", "gemma2", "rsna_1", "rsnaa1", "gemma1"), tabLabels(tabs, hosts))
+  }
+
+  @Test
+  fun shortNamesStayUnchanged() {
+    val names = listOf("short", "", "ab123", "123456")
+    assertEquals(names, tabLabels(names.map { Opened("pc", it) }, hosts))
+  }
+
+  @Test
+  fun trailingDigitsCanUseTheWholeBudget() {
+    val tabs = listOf(Opened("pc", "agent123456"))
+    assertEquals(listOf("123456"), tabLabels(tabs, hosts))
   }
 
   @Test

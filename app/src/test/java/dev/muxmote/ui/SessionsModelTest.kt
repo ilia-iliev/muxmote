@@ -95,6 +95,35 @@ class SessionsModelTest {
   }
 
   @Test
+  fun removesEndedSessionWithoutAffectingOtherTabs() = runBlocking {
+    shells.getValue(pc).startSession("build")
+    shells.getValue(pc).startSession("other")
+    shells.getValue(laptop).startSession("build")
+    model.refresh(listOf(pc, laptop))
+    time.until { !model.refreshing }
+    model.remove(Opened(pc.id, "build"))
+    assertEquals(listOf("other"), sessions(pc))
+    assertEquals(listOf("build"), sessions(laptop))
+  }
+
+  @Test
+  fun removingDuringRefreshDoesNotRestoreTheEndedTab() = runBlocking {
+    shells.getValue(pc).startSession("build")
+    val stale = CompletableDeferred<Unit>()
+    var held = false
+    after = {
+      held = true
+      stale.await()
+    }
+    model.refresh(listOf(pc))
+    time.until { held }
+    model.remove(Opened(pc.id, "build"))
+    stale.complete(Unit)
+    time.until { !model.refreshing }
+    assertEquals(emptyList<Opened>(), model.opened(listOf(pc)))
+  }
+
+  @Test
   fun latestRefreshWins() = runBlocking {
     val stale = CompletableDeferred<Unit>()
     var held = false

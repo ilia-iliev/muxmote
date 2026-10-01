@@ -12,14 +12,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -40,6 +39,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -67,10 +69,6 @@ private fun <T> Setting<List<T>>.put(index: Int?, item: T) {
 
 private fun <T> Setting<List<T>>.removeAt(index: Int) {
   value = value.toMutableList().also { it.removeAt(index) }
-}
-
-private fun <T> Setting<List<T>>.move(from: Int, to: Int) {
-  value = value.toMutableList().also { it.add(to, it.removeAt(from)) }
 }
 
 private fun <T> Setting<List<T>>.fields(
@@ -119,6 +117,8 @@ fun SettingsScreen(app: MuxmoteApp, onBack: () -> Unit) {
   val fontSize by settings.fontSize.flow.collectAsState()
   var dialog by remember { mutableStateOf<Fields?>(null) }
   var confirmReset by remember { mutableStateOf(false) }
+  val scroll = rememberLazyListState()
+  var viewport by remember { mutableStateOf(Rect.Zero) }
 
   Scaffold(
     topBar = {
@@ -130,8 +130,9 @@ fun SettingsScreen(app: MuxmoteApp, onBack: () -> Unit) {
     }
   ) { padding ->
     LazyColumn(
-      Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding() + 8.dp, bottom = padding.calculateBottomPadding() + 16.dp),
+      Modifier.fillMaxSize().padding(padding).onGloballyPositioned { viewport = it.boundsInRoot() },
+      state = scroll,
+      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
       verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       item { Section("Machines") { dialog = settings.hosts.hostFields(null) } }
@@ -154,21 +155,11 @@ fun SettingsScreen(app: MuxmoteApp, onBack: () -> Unit) {
       item { Section("Shortcuts") { dialog = settings.shortcuts.shortcutFields(null) } }
       item {
         Panel {
-          shortcuts.forEachIndexed { i, shortcut ->
-            if (i > 0) Hairline()
-            ListItem(
-              headlineContent = { Text(shortcut.label, fontWeight = FontWeight.Medium) },
-              supportingContent = { Text(shortcut.keys, fontFamily = FontFamily.Monospace) },
-              trailingContent = {
-                Row {
-                  IconButton(onClick = { settings.shortcuts.move(i, i - 1) }, enabled = i > 0) { Icon(Icons.Filled.KeyboardArrowUp, "Move up") }
-                  IconButton(onClick = { settings.shortcuts.move(i, i + 1) }, enabled = i < shortcuts.lastIndex) { Icon(Icons.Filled.KeyboardArrowDown, "Move down") }
-                }
-              },
-              colors = rowColors(),
-              modifier = Modifier.clickable { dialog = settings.shortcuts.shortcutFields(i) },
-            )
-          }
+          ShortcutList(
+            shortcuts, scroll, viewport,
+            onEdit = { dialog = settings.shortcuts.shortcutFields(it) },
+            onMove = { from, to -> settings.shortcuts.value = settings.shortcuts.value.moved(from, to) },
+          )
           Hairline()
           TextButton(onClick = { confirmReset = true }, enabled = shortcuts != DEFAULT_SHORTCUTS, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Reset to defaults") }
         }

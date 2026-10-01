@@ -68,7 +68,7 @@ private fun App(app: MuxmoteApp) {
   // With nothing open (first run, or its machine deleted), the first session to load opens.
   val first = tabs.firstOrNull()
   LaunchedEffect(current, first) { if (current == null && first != null) open = first }
-  LaunchedEffect(current) { current?.let { app.settings.last.value = it } }
+  LaunchedEffect(current) { app.settings.last.value = current }
   DisposableEffect(current) {
     current?.let(finished::entered)
     onDispose { current?.let(finished::left) }
@@ -80,7 +80,12 @@ private fun App(app: MuxmoteApp) {
     when {
       settings -> SettingsScreen(app, onBack = { settings = false })
       // Keyed so switching sessions starts a fresh screen, and the old one hands its window back.
-      host != null && current != null -> key(host, current) { TerminalScreen(app, host, current.session, topBar, onSent = { finished.sent(current) }, onNew = { open = Opened(host.id, it) }) }
+      host != null && current != null -> key(host, current) {
+        TerminalScreen(app, host, current.session, topBar, onSent = { finished.sent(current) }, onNew = { open = Opened(host.id, it) }, onClosed = {
+          sessions.remove(current)
+          if (open == current) open = sessions.opened(hosts).firstOrNull()
+        })
+      }
       else -> SessionsScreen(app, sessions, topBar, onSettings = { settings = true })
     }
     // Settings stay usable, so machines can be edited while offline.

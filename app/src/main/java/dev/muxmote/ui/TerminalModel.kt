@@ -69,6 +69,7 @@ class TerminalModel(
   private var mirror: PaneMirror? = null
   private var size: Grid? = null
   private var applied: Grid? = null
+  private var ended = false
   var lines by mutableStateOf(initial)
     private set
   private var pollError by mutableStateOf<String?>(null)
@@ -77,14 +78,21 @@ class TerminalModel(
   val error
     get() = sendError ?: pollError
 
-  /** Mirrors the pane until cancelled, then hands the window back to the PC and stores the scrollback. */
+  /** Mirrors until cancelled or the session ends, then stores the scrollback and hands back any surviving window. */
   suspend fun poll() {
     busy.lock()
     try {
       val mirror = mirror ?: loadMirror()
-      while (true) {
+      while (!ended) {
         // Capturing before the resize would mix PC-width rows into the phone-width scrollback.
-        size?.let { pollError = sync(mirror, it) }
+        val error = size?.let { sync(mirror, it) }
+        if (error != null && sessionEnded()) {
+          ended = true
+          pollError = null
+          sendError = null
+          return
+        }
+        pollError = error
         withTimeoutOrNull(POLL_MS) { wake.receive() }
       }
     } finally {
@@ -129,6 +137,13 @@ class TerminalModel(
     return remote { if (mirror.sync()) lines = mirror.state.lines } ?: resizeError
   }
 
+  /** A capture failure alone isn't enough: a network or command error must not close the tab. */
+  private suspend fun sessionEnded(): Boolean {
+    var missing = false
+    remote { missing = tmux.sessions().none { it.name == session } }
+    return missing
+  }
+
   private suspend fun fit(size: Grid) {
     if (size == applied) return
     tmux.resize(session, size.cols, size.rows)
@@ -138,7 +153,7 @@ class TerminalModel(
   /** Saves first: the app may be killed during a slow restore. */
   private suspend fun handBack() {
     mirror?.let { withContext(Dispatchers.IO) { save(it.state) } }
-    remote { tmux.restoreSize(session) }?.let { Logger.getLogger("muxmote").warning("Restoring $session: $it") }
+    if (!ended) remote { tmux.restoreSize(session) }?.let { Logger.getLogger("muxmote").warning("Restoring $session: $it") }
   }
 
   /** Starts right away and queues on [sends], so keys and submits reach tmux in the order they were pressed. */

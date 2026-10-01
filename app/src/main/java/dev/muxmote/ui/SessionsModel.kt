@@ -34,6 +34,13 @@ class SessionsModel(private val tmux: (Host) -> Tmux, private val scope: Corouti
     }
   }
 
+  /** Drops an ended tab and cancels any host load that could put a stale copy back. */
+  fun remove(tab: Opened) {
+    loads.remove(tab.hostId)?.cancel()
+    val remaining = (hosts[tab.hostId] as? HostState.Loaded)?.sessions.orEmpty().filterNot { it.name == tab.session }
+    hosts[tab.hostId] = HostState.Loaded(remaining)
+  }
+
   /** The loaded sessions of [list], in host and tmux order. */
   fun opened(list: List<Host>) = list.flatMap { host -> (hosts[host.id] as? HostState.Loaded)?.sessions.orEmpty().map { Opened(host.id, it.name) } }
 

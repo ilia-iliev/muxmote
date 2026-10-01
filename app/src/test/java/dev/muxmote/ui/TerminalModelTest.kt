@@ -164,12 +164,41 @@ class TerminalModelTest {
   }
 
   @Test
-  fun killedSessionShowsAnError() = runBlocking {
+  fun killedSessionEndsPollingWithoutAnError() = runBlocking {
     val poll = resumeAndSync()
     local.startSession("other")
     local.killSession(session)
+    time.until(upTo = time.now + POLL_MS) { model.error != null || poll.isCompleted }
+    assertTrue("An ended session should close", poll.isCompleted)
+    assertNull(model.error)
+    time.until { saved != null && !lock.isLocked }
+    assertEquals(0, count("window-size"))
+  }
+
+  @Test
+  fun lastSessionEndingClosesWithoutAnError() = runBlocking {
+    val poll = resumeAndSync()
+    local.killSession(session)
+    time.until(upTo = time.now + POLL_MS) { model.error != null || poll.isCompleted }
+    assertTrue("The last session should close too", poll.isCompleted)
+    assertNull(model.error)
+  }
+
+  @Test
+  fun openingAnAlreadyEndedSessionClosesWithoutAnError() = runBlocking {
+    local.killSession(session)
+    val poll = resume()
+    time.until(upTo = time.now + POLL_MS) { model.error != null || poll.isCompleted }
+    assertTrue("A stale saved session should close", poll.isCompleted)
+    assertNull(model.error)
+  }
+
+  @Test
+  fun connectionFailureKeepsTheSessionOpen() = runBlocking {
+    val poll = resumeAndSync()
+    before = { throw IOException("link down") }
     time.until(upTo = time.now + POLL_MS) { model.error != null }
-    assertEquals("can't find session: $session", model.error)
+    assertEquals("link down", model.error)
     assertTrue(poll.isActive)
   }
 
