@@ -12,6 +12,8 @@ class Connections<C>(private val open: (Host) -> C, private val close: (C) -> Un
     return live.getOrPut(host) { open(host) }
   }
 
+  @Synchronized fun forEach(action: (C) -> Unit) = live.values.forEach(action)
+
   /** Closes connections to hosts that are no longer in [hosts] as they are. */
   @Synchronized fun retain(hosts: List<Host>) = closeWhere { it !in hosts }
 

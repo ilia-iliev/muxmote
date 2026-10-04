@@ -43,4 +43,7 @@ class MuxmoteApp : Application() {
   }
 
   fun tmux(host: Host) = Tmux(connections[host])
+
+  /** Called when the app comes back, so it doesn't wait out a connection that died while it was away. */
+  fun reconnect() = connections.forEach(SshShell::reconnect)
 }

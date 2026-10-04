@@ -71,6 +71,7 @@ class SshShell(address: String, private val user: String, private val knownHosts
   private val mutex = Mutex()
   private var session: Session? = null
   private var closed = false
+  @Volatile private var stale = false
 
   override suspend fun run(command: String, stdin: ByteArray): String =
     withContext(Dispatchers.IO) {
@@ -101,6 +102,14 @@ class SshShell(address: String, private val user: String, private val knownHosts
       }
     }
 
+  /**
+   * The next run starts a new connection. The old one may have died while the app was away (sleep, network change),
+   * and nothing notices that before a command times out.
+   */
+  fun reconnect() {
+    stale = true
+  }
+
   /** Disconnects for good; later runs fail. */
   suspend fun close() {
     mutex.withLock {
@@ -118,6 +127,8 @@ class SshShell(address: String, private val user: String, private val knownHosts
   private suspend fun session(): Session =
     mutex.withLock {
       check(!closed) { "Connection closed" }
+      if (stale) session?.disconnect()
+      stale = false
       session?.takeIf { it.isConnected } ?: connect().also { session = it }
     }
 

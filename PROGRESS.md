@@ -63,7 +63,7 @@ Every feature in the spec is implemented.
   - `History.merge`.
 - `remote/`:
   - `Shell` is the interface.
-  - `SshShell`: JSch, one session per host with an exec channel per command; 10 s timeouts; typed errors `AuthFailed`, `HostKeyChanged`, `SshOff`, `TailscaleOff`, `ConnectionLost` and `ChannelRefused`.
+  - `SshShell`: JSch, one session per host with an exec channel per command; 10 s timeouts; `MainActivity.onStart` makes every shell reconnect, since a link that died while the app was away would otherwise hang each command for 10 s (stale view on reopen); typed errors `AuthFailed`, `HostKeyChanged`, `SshOff`, `TailscaleOff`, `ConnectionLost` and `ChannelRefused`.
   - `Tmux`: the commands, plus `app/src/main/resources/snapshot.sh`.
   - `PaneMirror`: `sync()` pulls a snapshot and merges it into `PaneState`.
 - `data/`:

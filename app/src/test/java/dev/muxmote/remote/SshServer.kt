@@ -29,6 +29,15 @@ class SshServer : ExternalResource() {
     return connect(user, knownHosts)
   }
 
+  /** A shell whose connections go through [blackhole]. */
+  fun shell(blackhole: Blackhole) = SshShell("127.0.0.1:${blackhole.port}", USER, knownHosts())
+
+  /** A [Blackhole] in front of this server. */
+  fun blackhole(): Blackhole {
+    assumeTrue("docker is unavailable", available)
+    return Blackhole(port)
+  }
+
   /** How known_hosts names this server. */
   val hostKeyName = "[127.0.0.1]:$port"
 

@@ -122,6 +122,23 @@ class SshShellTest {
   }
 
   @Test
+  fun reconnectReplacesALinkThatDiedWhileAway() = runBlocking {
+    server.blackhole().use { blackhole ->
+      val shell = server.shell(blackhole)
+      try {
+        shell.run("true")
+        blackhole.cut()
+        shell.reconnect()
+        val start = System.nanoTime()
+        assertEquals("ok\n", shell.run("echo ok"))
+        assertTrue("took ${(System.nanoTime() - start) / 1_000_000} ms", System.nanoTime() - start < 3_000_000_000)
+      } finally {
+        shell.close()
+      }
+    }
+  }
+
+  @Test
   fun connectingToAnUnresponsiveServerTimesOut() {
     paused { assertLost("No response in 10 s") { shell.run("true") } }
   }

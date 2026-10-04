@@ -45,6 +45,11 @@ class MainActivity : ComponentActivity() {
     val app = application as MuxmoteApp
     setContent { MuxmoteTheme { App(app) } }
   }
+
+  override fun onStart() {
+    super.onStart()
+    (application as MuxmoteApp).reconnect()
+  }
 }
 
 @Composable
