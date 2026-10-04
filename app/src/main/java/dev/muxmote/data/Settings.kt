@@ -71,6 +71,7 @@ class Settings(store: Store) {
   val hosts = Setting(store, "hosts", ListSerializer(Host.serializer()), emptyList())
   val shortcuts = Setting(store, "shortcuts", ListSerializer(Shortcut.serializer()), DEFAULT_SHORTCUTS)
   val fontSize = Setting(store, "fontSize", Float.serializer(), 11f)
-  /** The tab order: only a tab the bar had to be scrolled to reach moves to the front. */
+  val tabOrder = Setting(store, "tabOrder", ListSerializer(Opened.serializer()), emptyList())
+  /** The last session opened. */
   val last = Setting(store, "last", Opened.serializer().nullable, null)
 }

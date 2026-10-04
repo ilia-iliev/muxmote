@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun App(app: MuxmoteApp) {
   val hosts by app.settings.hosts.flow.collectAsState()
+  val savedTabOrder by app.settings.tabOrder.flow.collectAsState()
   val tailscaleUp by app.tailscale.connected.collectAsState()
   val resumed = isResumed()
   val scope = rememberCoroutineScope()
@@ -67,7 +68,7 @@ private fun App(app: MuxmoteApp) {
   var settings by rememberSaveable { mutableStateOf(false) }
   val host = open?.let { o -> hosts.find { it.id == o.hostId } }
   val current = open?.takeIf { host != null }
-  val tabs = tabOrder(current, sessions.opened(hosts))
+  val tabs = tabOrder(current, sessions.opened(hosts), savedTabOrder)
 
   LaunchedEffect(resumed, hosts, tailscaleUp, current) { if (resumed) sessions.refresh(hosts) }
   // With nothing open (first run, or its machine deleted), the first session to load opens.
@@ -80,7 +81,7 @@ private fun App(app: MuxmoteApp) {
   }
   BackHandler(settings) { settings = false }
 
-  val topBar = @Composable { SessionBar(tabs, hosts, sessions.failures(hosts), finished.done, current, tabScroll, onSwitch = { open = it }, onSettings = { settings = true }) }
+  val topBar = @Composable { SessionBar(tabs, hosts, sessions.failures(hosts), finished.done, current, tabScroll, onSwitch = { open = it }, onReorder = { app.settings.tabOrder.value = it }, onSettings = { settings = true }) }
   Box {
     when {
       settings -> SettingsScreen(app, onBack = { settings = false })

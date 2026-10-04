@@ -2,6 +2,8 @@ package dev.muxmote.ui
 
 import dev.muxmote.data.Host
 import dev.muxmote.data.Opened
+import dev.muxmote.data.MemoryStore
+import dev.muxmote.data.Settings
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -31,6 +33,32 @@ class TabsTest {
   fun trailingDigitsCanUseTheWholeBudget() {
     val tabs = listOf(Opened("pc", "agent123456"))
     assertEquals(listOf("123456"), tabLabels(tabs, hosts))
+  }
+
+  @Test
+  fun savedOrderSurvivesRefreshAndAppRestart() {
+    val store = MemoryStore()
+    val settings = Settings(store)
+    val sessions = listOf(Opened("pc", "a"), Opened("mac", "a"), Opened("pc", "c"))
+    settings.tabOrder.value = sessions.moved(2, 0)
+    val saved = Settings(store).tabOrder.value
+    assertEquals(listOf(sessions[2], sessions[0], sessions[1]), tabOrder(sessions[1], sessions, saved))
+  }
+
+  @Test
+  fun missingTabsAreIgnoredAndNewTabsAreAppended() {
+    val a = Opened("pc", "a")
+    val b = Opened("pc", "b")
+    val c = Opened("pc", "c")
+    val ended = Opened("pc", "ended")
+    assertEquals(listOf(b, a, c), tabOrder(null, listOf(a, b, c), listOf(b, ended, a, b)))
+  }
+
+  @Test
+  fun savedCurrentTabKeepsItsSlotWhileItsHostLoads() {
+    val a = Opened("pc", "a")
+    val b = Opened("mac", "b")
+    assertEquals(listOf(b, a), tabOrder(b, listOf(a), listOf(b, a)))
   }
 
   @Test
