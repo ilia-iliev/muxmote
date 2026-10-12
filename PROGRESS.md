@@ -5,7 +5,7 @@ The spec is in `APP.md`. This file is the handoff between sessions, so keep it c
 ## Status (2026-10-12)
 
 Every feature in the spec is implemented.
-- **Tests:** 194 JVM tests pass. They cover real tmux both locally and through a Docker sshd.
+- **Tests:** 196 JVM tests pass. They cover real tmux both locally and through a Docker sshd.
 - **Emulator:** it was checked against the Docker sshd.
 - **Not tested yet:** a real phone on a real tailnet (see To do).
 
@@ -28,6 +28,7 @@ Every feature in the spec is implemented.
   - A text field. Send pastes the text as a bracketed paste through a per-command buffer (`muxmote-$$`), then presses Enter.
   - An empty send presses Enter only. Only the Send button and hardware Enter send; the soft keyboard's Enter and Shift+Enter insert a newline (a pasted LF, which Claude Code and most TUIs read as a newline).
   - Sends run in call order.
+  - Each session keeps its unsent text in `Drafts` (app memory, not disk), so it survives tab switches and backgrounding but not a closed app.
   - The shortcut bar sends tmux key names with `send-keys --`.
   - All tmux commands run with `tmux -u`, so non-ASCII session names work under the C locale.
 - **Images:**

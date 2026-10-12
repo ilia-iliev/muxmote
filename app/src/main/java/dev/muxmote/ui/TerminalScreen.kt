@@ -37,7 +37,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
@@ -103,7 +102,7 @@ fun TerminalScreen(app: MuxmoteApp, host: Host, session: String, topBar: @Compos
   val resumed = isResumed()
   val input = remember { FocusRequester() }
   val keyboard = LocalSoftwareKeyboardController.current
-  val text = rememberTextFieldState()
+  val text = remember { app.drafts[tab] }
   val scope = rememberCoroutineScope()
   val resolver = LocalContext.current.contentResolver
   val attach = { uri: Uri ->

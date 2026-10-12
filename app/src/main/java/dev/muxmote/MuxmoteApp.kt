@@ -9,6 +9,7 @@ import dev.muxmote.data.retainHosts
 import dev.muxmote.net.Tailscale
 import dev.muxmote.remote.SshShell
 import dev.muxmote.remote.Tmux
+import dev.muxmote.ui.Drafts
 import dev.muxmote.ui.PhoneWindows
 import dev.muxmote.ui.SessionLocks
 import java.io.File
@@ -25,6 +26,7 @@ class MuxmoteApp : Application() {
   val scope = CoroutineScope(SupervisorJob())
   val sessionLocks = SessionLocks()
   val windows = PhoneWindows(sessionLocks, scope)
+  val drafts = Drafts()
 
   // One known_hosts file per host, so deleting a machine and adding it again trusts its new key.
   private val knownHosts by lazy { File(filesDir, "known_hosts") }
