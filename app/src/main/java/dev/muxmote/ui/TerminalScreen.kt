@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.sp
 import dev.muxmote.MuxmoteApp
 import dev.muxmote.R
 import dev.muxmote.data.Host
+import dev.muxmote.data.Opened
 import dev.muxmote.data.Shortcut
 import dev.muxmote.remote.RemoteFiles
 import dev.muxmote.term.Line
@@ -95,7 +96,8 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TerminalScreen(app: MuxmoteApp, host: Host, session: String, topBar: @Composable () -> Unit, onSent: () -> Unit, onNew: (String) -> Unit, onClosed: () -> Unit) {
-  val model = remember { TerminalModel(app.tmux(host), session, app.sessionLocks[host.id, session], { app.paneCache.load(host, session) }, { app.paneCache.save(host, session, it) }, app.scope, app.paneCache.peek(host, session)?.lines.orEmpty()) }
+  val tab = Opened(host.id, session)
+  val model = remember { TerminalModel(app.tmux(host), tab, app.sessionLocks[host.id, session], { app.paneCache.load(host, session) }, { app.paneCache.save(host, session, it) }, app.scope, app.windows, app.paneCache.peek(host, session)?.lines.orEmpty()) }
   val shortcuts by app.settings.shortcuts.flow.collectAsState()
   val fontSize by app.settings.fontSize.flow.collectAsState()
   val resumed = isResumed()

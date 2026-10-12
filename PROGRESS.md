@@ -2,10 +2,10 @@
 
 The spec is in `APP.md`. This file is the handoff between sessions, so keep it current.
 
-## Status (2026-09-27)
+## Status (2026-10-12)
 
 Every feature in the spec is implemented.
-- **Tests:** 176 JVM tests pass. They cover real tmux both locally and through a Docker sshd.
+- **Tests:** 194 JVM tests pass. They cover real tmux both locally and through a Docker sshd.
 - **Emulator:** it was checked against the Docker sshd.
 - **Not tested yet:** a real phone on a real tailnet (see To do).
 
@@ -15,9 +15,10 @@ Every feature in the spec is implemented.
 - **Auth:** Tailscale SSH. JSch uses only the SSH "none" method, so there are no keys. Every host except literal private-LAN/loopback IPs is reached only through the tailnet `Network`, so DNS and traffic can't leak. When Tailscale is off the app fails fast. Every host needs `sudo tailscale set --ssh`.
 - **Host keys:** pinned on first use (like OpenSSH `accept-new`) in `filesDir/known_hosts/<hostId>`; a changed key fails with `HostKeyChanged`. This covers LAN IPs, subnet routes and exit nodes, where WireGuard doesn't authenticate the far end. Deleting a machine and adding it again trusts its new key. The prompt answers fail closed if JSch rewords them.
 - **Width:**
-  - While you view a session, its tmux window is resized to the phone. On leave or pause, `set-option -wu window-size` hands the size back to the PC.
+  - While you view a session, its tmux window is resized to the phone. Switching tabs keeps that size; when the app leaves the foreground, `PhoneWindows` hands every window it sized back to the PC with `set-option -wu window-size`.
+  - Why not on each tab switch: Claude Code repaints its last message at the new width on every resize, and the old copy stays in tmux's own scrollback. Two resizes per visit left two extra copies each time (the duplicated history bug). Opening and leaving the app still adds one pair.
   - The rows are computed with the keyboard hidden; the columns always follow the layout.
-  - A per-session app-level lock (`SessionLocks`) serializes the hand-back against the next view.
+  - A per-session app-level lock (`SessionLocks`) serializes the scrollback save, the hand-back and the next view.
 - **No streaming:**
   - The app polls about once a second. `snapshot.sh` hashes the capture and prints `=` when nothing changed.
   - A normal poll fetches a 30-row tail and widens to 300, then 3000, then the full history only when the merge can't align.
@@ -50,7 +51,7 @@ Every feature in the spec is implemented.
 - **No home screen:** the app opens straight into the most recently opened session. The top bar is the session tabs with settings on the right, and a red dot before settings when some machines fail to load (tap it for the errors). There's no back arrow, and Back leaves the app (or closes settings). With nothing to open (first run, or its machine deleted), `SessionsScreen` shows why: no machines, or each machine's status. While Tailscale is off, `TailscaleOverlay` grays out every screen but settings with a large "Tap to enable Tailscale" that opens the Tailscale app. The first session to load then opens by itself.
 - **Session tabs:** a horizontally scrollable row of every host's tmux sessions in host and tmux order. Switching never reorders them, and the bar's scroll state lives in `MainActivity`, outside the keyed screen, so it doesn't jump back. The app starts on `Settings.last`. Names have a 6-character budget: trailing digits stay visible and the start fills the remaining space (`gemma_4_737` → `gem737`); without trailing digits, only the first 6 are shown. A name that several hosts have gets the host's `hostTag` (last part of the IP, else the short name), e.g. `muxmot(86) | muxmot(100)`. Tapping one switches; `MainActivity` keys the screen by session so the old one hands its window back.
 - **Ended sessions:** after a failed terminal poll, the app checks the host's session list. If the current session is gone, it saves the scrollback, removes the tab and opens the first remaining session (or the host status screen when none remain). It clears the saved last session when nothing is open. Network and command failures keep the tab open and show their errors.
-- **Finished answers:** when you send from the phone and then switch tabs, `Finished` watches that pane (a `cksum` of the visible rows once a second, after the window is handed back plus 1 s to redraw). If it changes and then stays still for 5 s, the tab gets an amber dot until you open it. A pane that was already still ends the watch without a dot, and coming back before the answer ends cancels the watch but keeps the prompt pending. Agents redraw a spinner or timer while working, which is what keeps the pane changing.
+- **Finished answers:** when you send from the phone and then switch tabs, `Finished` watches that pane (a `cksum` of the visible rows once a second, after its scrollback is saved). If it changes and then stays still for 5 s, the tab gets an amber dot until you open it. A pane that was already still ends the watch without a dot, and coming back before the answer ends cancels the watch but keeps the prompt pending. Agents redraw a spinner or timer while working, which is what keeps the pane changing.
 - **Adding a host:** only the address and user are required. The user is pre-filled from the last host, and a blank name becomes the short hostname (`shortName`). When nothing answers on the SSH port, the error is `SshOff`, which gets the same `tailscale set --ssh` hint as `AuthFailed`.
 - **Look:** always dark, in the logo's graphite (`#16191F`, also the terminal background) and amber (`#F0B35B`) — no Material You. Hosts are rounded panels with a status dot; session names and addresses are monospace. Terminal tabs are pills, shortcuts are keycaps, the input is a rounded field with an amber send button. Shared pieces live in `ui/Styled.kt`; `ic_logo` is the launcher foreground cropped.
 - **Stack:** Kotlin, Compose/Material3, JSch (`com.github.mwiede:jsch`), kotlinx.serialization. There's no nav library; `MainActivity` keeps the open session (`Opened`) and a settings flag in `rememberSaveable` and handles config changes itself.
@@ -112,7 +113,10 @@ Every feature in the spec is implemented.
   - The refusal message shows the reason code as a number.
 
 - Only the session's current window and its active pane are shown and resized. The cursor isn't drawn.
-- If the phone dies while viewing, the PC window stays phone-sized until the next leave/pause succeeds, or until you run `tmux set -wu window-size`.
+- Sessions you visited stay phone-sized on the PC while the app is open.
+- The photo picker sends the app to the background, so picking an image hands the windows back and resizes them again.
+- Leaving the app within 5 s of leaving a tab whose agent had already finished can give that tab a false amber dot, as the hand-back redraw looks like an answer.
+- If the phone dies while viewing, the PC window stays phone-sized until the app next leaves the foreground, or until you run `tmux set -wu window-size`.
 - Rows tmux drops at `history-limit` between two polls can't be recovered. If the width changes after the remote history has rotated past the cached rows, those old local rows are dropped.
 - Tailscale SSH has no compression. The first full sync is about 350–550 KB for a 10k-row history.
 

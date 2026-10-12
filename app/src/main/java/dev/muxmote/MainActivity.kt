@@ -71,6 +71,8 @@ private fun App(app: MuxmoteApp) {
   val tabs = tabOrder(current, sessions.opened(hosts), savedTabOrder)
 
   LaunchedEffect(resumed, hosts, tailscaleUp, current) { if (resumed) sessions.refresh(hosts) }
+  // Tab switches keep the phone size; only leaving the app gives the windows back to the PC.
+  LaunchedEffect(resumed) { if (!resumed) app.windows.handBack() }
   // With nothing open (first run, or its machine deleted), the first session to load opens.
   val first = tabs.firstOrNull()
   LaunchedEffect(current, first) { if (current == null && first != null) open = first }
@@ -85,7 +87,7 @@ private fun App(app: MuxmoteApp) {
   Box {
     when {
       settings -> SettingsScreen(app, onBack = { settings = false })
-      // Keyed so switching sessions starts a fresh screen, and the old one hands its window back.
+      // Keyed so switching sessions starts a fresh screen, and the old one saves its scrollback.
       host != null && current != null -> key(host, current) {
         TerminalScreen(app, host, current.session, topBar, onSent = { finished.sent(current) }, onNew = { open = Opened(host.id, it) }, onClosed = {
           sessions.remove(current)

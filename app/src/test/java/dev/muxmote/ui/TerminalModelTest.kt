@@ -1,5 +1,6 @@
 package dev.muxmote.ui
 
+import dev.muxmote.data.Opened
 import dev.muxmote.data.Shortcut
 import dev.muxmote.remote.CommandFailed
 import dev.muxmote.remote.LocalShell
@@ -18,12 +19,12 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -36,6 +37,7 @@ class TerminalModelTest {
   private val local = LocalShell()
   private val time = VirtualTime()
   private val session = "agent one"
+  private val tab = Opened("host", session)
 
   /** Runs before each tmux command; tests use it to delay or fail commands. */
   private var before: suspend (String) -> Unit = {}
@@ -54,11 +56,13 @@ class TerminalModelTest {
   private var saved: PaneState? = null
   private val appScope = CoroutineScope(time.dispatcher + SupervisorJob())
   private val screenScope = CoroutineScope(time.dispatcher + SupervisorJob())
-  private val lock = Mutex()
+  private val locks = SessionLocks()
+  private val lock = locks[tab.hostId, session]
+  private val windows = PhoneWindows(locks, appScope)
   private val model = newModel()
 
-  /** Another model on the same session, as after Back and a re-tap or a recreated activity. */
-  private fun newModel() = TerminalModel(tmux, session, lock, { load() }, { saved = it }, appScope, emptyList()).apply { resize(Grid(30, 10)) }
+  /** Another model on the same session, as after a tab switch and back or a recreated activity. */
+  private fun newModel() = TerminalModel(tmux, tab, lock, { load() }, { saved = it }, appScope, windows, emptyList()).apply { resize(Grid(30, 10)) }
 
   private fun texts() = model.lines.map { it.text }
 
@@ -68,6 +72,12 @@ class TerminalModelTest {
 
   /** What the screen does on resume. It sizes the window only when its layout changes, see [setUp]. */
   private fun resume() = screenScope.launch { model.poll() }
+
+  /** What the app does when it leaves the foreground. */
+  private fun leaveApp(poll: Job) {
+    poll.cancel()
+    windows.handBack()
+  }
 
   /** Resumes and waits until the phone-sized pane is shown and no command is in flight. */
   private suspend fun resumeAndSync() = resume().also { time.until { texts().size == 10 && started.size == done.size } }
@@ -119,10 +129,19 @@ class TerminalModelTest {
   }
 
   @Test
-  fun leavingRestoresTheWindowAndSavesTheScrollback() = runBlocking {
+  fun switchingTabsSavesTheScrollbackAndKeepsThePhoneSize() = runBlocking {
+    resumeAndSync().cancel()
+    time.until { saved != null && !lock.isLocked }
+    assertEquals(model.lines, saved!!.lines)
+    assertTrue(local.sizePinned(session))
+    assertEquals(0, count("window-size"))
+  }
+
+  @Test
+  fun leavingTheAppRestoresTheWindowAndSavesTheScrollback() = runBlocking {
     val poll = resumeAndSync()
     assertTrue(local.sizePinned(session))
-    poll.cancel()
+    leaveApp(poll)
     time.until { saved != null && !local.sizePinned(session) }
     assertEquals(model.lines, saved!!.lines)
   }
@@ -172,6 +191,8 @@ class TerminalModelTest {
     assertTrue("An ended session should close", poll.isCompleted)
     assertNull(model.error)
     time.until { saved != null && !lock.isLocked }
+    windows.handBack()
+    time.until { !lock.isLocked }
     assertEquals(0, count("window-size"))
   }
 
@@ -206,7 +227,7 @@ class TerminalModelTest {
   fun capturesOnlyAtPhoneSize() = runBlocking {
     val widths = mutableListOf<String>()
     before = { if ("capture-pane" in it) widths += local.windowSize(session) }
-    resumeAndSync().cancel()
+    leaveApp(resumeAndSync())
     time.until { count("window-size") == 1 }
     val polls = captures()
     resume()
@@ -217,14 +238,14 @@ class TerminalModelTest {
   @Test
   fun quickResumeKeepsThePhoneSize() = runBlocking {
     before = { if ("window-size" in it) delay(500) }
-    resumeAndSync().cancel()
+    leaveApp(resumeAndSync())
     resume()
     time.until(upTo = time.now + POLL_MS) { count("window-size") == 1 && count("resize-window") == 2 }
     assertTrue(local.sizePinned(session))
   }
 
   @Test
-  fun leavingWhileLoadingTheCacheStillRestoresTheWindow() = runBlocking {
+  fun leavingWhileLoadingTheCacheLeavesTheWindowAlone() = runBlocking {
     val loading = CountDownLatch(1)
     load = {
       loading.await()
@@ -233,9 +254,11 @@ class TerminalModelTest {
     val poll = resume()
     val t = System.currentTimeMillis()
     time.until { System.currentTimeMillis() > t + 300 }
-    poll.cancel()
+    leaveApp(poll)
     loading.countDown()
-    time.until { !local.sizePinned(session) }
+    time.until { !lock.isLocked }
+    assertEquals(0, count("resize-window"))
+    assertEquals(0, count("window-size"))
   }
 
   @Test
@@ -249,14 +272,14 @@ class TerminalModelTest {
   @Test
   fun savesEvenWhenRestoringFails() = runBlocking {
     before = { if ("window-size" in it) throw IOException("gone") }
-    resumeAndSync().cancel()
+    leaveApp(resumeAndSync())
     time.until { saved != null }
   }
 
   @Test
   fun newModelWaitsForThePreviousHandBack() = runBlocking {
     before = { if ("window-size" in it) delay(500) }
-    resumeAndSync().cancel()
+    leaveApp(resumeAndSync())
     var cached: PaneState? = null
     load = { (saved ?: PaneState()).also { cached = it } }
     val next = newModel()
@@ -285,7 +308,7 @@ class TerminalModelTest {
   fun savesBeforeRestoring() = runBlocking {
     var savedFirst: Boolean? = null
     before = { if ("window-size" in it) savedFirst = saved != null }
-    resumeAndSync().cancel()
+    leaveApp(resumeAndSync())
     time.until { savedFirst != null }
     assertEquals(true, savedFirst)
   }

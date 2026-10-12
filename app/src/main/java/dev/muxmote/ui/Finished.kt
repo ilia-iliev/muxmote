@@ -12,8 +12,6 @@ import kotlinx.coroutines.sync.withLock
 
 /** How long a pane must stay still for its answer to count as finished. Agents redraw a spinner or timer while working. */
 const val QUIET_MS = 5_000L
-/** Lets the agent redraw after the window is handed back, so the redraw isn't mistaken for the answer. */
-const val SETTLE_MS = 1_000L
 
 /**
  * Tabs whose agent finished answering a prompt sent from the phone while the user was on another tab.
@@ -52,7 +50,6 @@ class Finished(private val tmux: (Opened) -> Tmux?, private val locks: SessionLo
   /** True once the pane has changed and then stayed still for [QUIET_MS]; false when it was already still. */
   private suspend fun answered(tmux: Tmux, tab: Opened): Boolean {
     locks[tab.hostId, tab.session].withLock {}
-    delay(SETTLE_MS)
     var changed = false
     var quiet = 0L
     var last: String? = null

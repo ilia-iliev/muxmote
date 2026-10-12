@@ -3,12 +3,12 @@ package dev.muxmote.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.muxmote.data.Opened
 import dev.muxmote.data.Shortcut
 import dev.muxmote.remote.PaneMirror
 import dev.muxmote.remote.Tmux
 import dev.muxmote.term.Line
 import dev.muxmote.term.PaneState
-import java.util.logging.Logger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -48,22 +48,25 @@ fun followTop(lines: List<Line>, screenRows: Int, rows: Int) =
 
 /**
  * One tmux session on the terminal screen: mirrors its pane, sizes its window to the phone and sends input.
- * [scope] outlives the screen, so input still gets sent and the window handed back after the user leaves.
+ * [scope] outlives the screen, so input still gets sent and the scrollback saved after the user leaves.
+ * The window keeps the phone size until [windows] hands it back.
  */
 class TerminalModel(
   private val tmux: Tmux,
-  private val session: String,
+  private val tab: Opened,
   /**
-   * Held from a poll's start until its window is handed back. Shared with later models of the session, so their first
-   * resize can't land before the restore, nor their cache load before the save.
+   * Held from a poll's start until its scrollback is saved. Shared with later models of the session and with [windows],
+   * so a resize can't land before a restore, nor a cache load before the save.
    */
   private val busy: Mutex,
   private val load: () -> PaneState,
   private val save: (PaneState) -> Unit,
   private val scope: CoroutineScope,
+  private val windows: PhoneWindows,
   /** Shown until the cache loads, so a session in memory draws on the first frame. */
   initial: List<Line>,
 ) {
+  private val session = tab.session
   private val wake = Channel<Unit>(Channel.CONFLATED)
   private val sends = Mutex()
   private var mirror: PaneMirror? = null
@@ -78,7 +81,7 @@ class TerminalModel(
   val error
     get() = sendError ?: pollError
 
-  /** Mirrors until cancelled or the session ends, then stores the scrollback and hands back any surviving window. */
+  /** Mirrors until cancelled or the session ends, then stores the scrollback. */
   suspend fun poll() {
     busy.lock()
     try {
@@ -88,6 +91,7 @@ class TerminalModel(
         val error = size?.let { sync(mirror, it) }
         if (error != null && sessionEnded()) {
           ended = true
+          windows.remove(tab)
           pollError = null
           sendError = null
           return
@@ -99,7 +103,7 @@ class TerminalModel(
       applied = null
       scope.launch {
         try {
-          handBack()
+          mirror?.let { withContext(Dispatchers.IO) { save(it.state) } }
         } finally {
           busy.unlock()
         }
@@ -147,13 +151,8 @@ class TerminalModel(
   private suspend fun fit(size: Grid) {
     if (size == applied) return
     tmux.resize(session, size.cols, size.rows)
+    windows.add(tab, tmux)
     applied = size
-  }
-
-  /** Saves first: the app may be killed during a slow restore. */
-  private suspend fun handBack() {
-    mirror?.let { withContext(Dispatchers.IO) { save(it.state) } }
-    if (!ended) remote { tmux.restoreSize(session) }?.let { Logger.getLogger("muxmote").warning("Restoring $session: $it") }
   }
 
   /** Starts right away and queues on [sends], so keys and submits reach tmux in the order they were pressed. */
