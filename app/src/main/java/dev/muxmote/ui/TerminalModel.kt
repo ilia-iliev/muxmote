@@ -150,8 +150,10 @@ class TerminalModel(
 
   private suspend fun fit(size: Grid) {
     if (size == applied) return
-    tmux.resize(session, size.cols, size.rows)
-    windows.add(tab, tmux)
+    val window = tmux.windowId(session)
+    // Added first: leaving the app cancels the poll before the reply arrives, and tmux has resized by then.
+    windows.add(tab, window, tmux)
+    tmux.resize(window, size.cols, size.rows)
     applied = size
   }
 

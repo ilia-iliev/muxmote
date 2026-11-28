@@ -10,7 +10,9 @@ import dev.muxmote.remote.killServer
 import dev.muxmote.remote.killSession
 import dev.muxmote.remote.run
 import dev.muxmote.remote.sizePinned
+import dev.muxmote.remote.quote
 import dev.muxmote.remote.startSession
+import dev.muxmote.remote.target
 import dev.muxmote.remote.windowSize
 import dev.muxmote.term.Line
 import dev.muxmote.term.PaneState
@@ -21,12 +23,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,6 +45,8 @@ class TerminalModelTest {
 
   /** Runs before each tmux command; tests use it to delay or fail commands. */
   private var before: suspend (String) -> Unit = {}
+  /** Runs after each tmux command has reached tmux, as when the reply is still on its way. */
+  private var after: suspend (String) -> Unit = {}
   private val started = mutableListOf<String>()
   private val done = mutableListOf<String>()
   private val tmux =
@@ -48,7 +54,10 @@ class TerminalModelTest {
       Shell { command, stdin ->
         started += command
         before(command)
-        local.run(command, stdin).also { done += command }
+        local.run(command, stdin).also {
+          done += command
+          after(command)
+        }
       }
     )
 
@@ -144,6 +153,53 @@ class TerminalModelTest {
     leaveApp(poll)
     time.until { saved != null && !local.sizePinned(session) }
     assertEquals(model.lines, saved!!.lines)
+  }
+
+  @Test
+  fun leavingWhileTheResizeIsInFlightRestoresTheWindow() = runBlocking {
+    val resized = CompletableDeferred<Unit>()
+    after = {
+      if ("resize-window" in it) {
+        resized.complete(Unit)
+        awaitCancellation()
+      }
+    }
+    val poll = resume()
+    time.until { resized.isCompleted }
+    leaveApp(poll)
+    time.until { saved != null && !lock.isLocked }
+    assertFalse(local.sizePinned(session))
+  }
+
+  @Test
+  fun leavingAfterThePcSwitchesWindowsRestoresTheResizedOne() = runBlocking {
+    val poll = resumeAndSync()
+    local.run("tmux new-window -t ${target(session)}")
+    leaveApp(poll)
+    time.until { saved != null && !lock.isLocked }
+    assertFalse(local.sizePinned(session, "0"))
+  }
+
+  @Test
+  fun failedRestoreRetriesOnTheNextLeave() = runBlocking {
+    var failures = 1
+    before = { if ("window-size" in it && failures-- > 0) throw IOException("link down") }
+    leaveApp(resumeAndSync())
+    time.until { saved != null && !lock.isLocked }
+    assertTrue(local.sizePinned(session))
+    windows.handBack()
+    time.until { !local.sizePinned(session) }
+  }
+
+  @Test
+  fun closedWindowIsNotRetried() = runBlocking {
+    val poll = resumeAndSync()
+    local.run("tmux new-window -t ${target(session)} \\; kill-window -t ${quote("=$session:0")}")
+    leaveApp(poll)
+    time.until { saved != null && !lock.isLocked }
+    windows.handBack()
+    time.until { !lock.isLocked }
+    assertEquals(1, started.count { "window-size" in it })
   }
 
   @Test

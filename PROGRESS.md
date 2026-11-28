@@ -19,6 +19,9 @@ Every feature in the spec is implemented.
   - Why not on each tab switch: Claude Code repaints its last message at the new width on every resize, and the old copy stays in tmux's own scrollback. Two resizes per visit left two extra copies each time (the duplicated history bug). Opening and leaving the app still adds one pair.
   - The rows are computed with the keyboard hidden; the columns always follow the layout.
   - A per-session app-level lock (`SessionLocks`) serializes the scrollback save, the hand-back and the next view.
+  - `PhoneWindows` tracks windows by tmux id (`#{window_id}`), not by session, so switching the session to another window on the PC still hands back the one the phone resized.
+  - A window is added to `PhoneWindows` before its resize is sent. Leaving the app cancels the poll, and a resize already in flight still lands on tmux, so registering it after the reply left that window phone-sized on the PC.
+  - A hand-back that fails on the link stays queued for the next time the app leaves. One tmux refuses (the window is gone) is dropped.
 - **No streaming:**
   - The app polls about once a second. `snapshot.sh` hashes the capture and prints `=` when nothing changed.
   - A normal poll fetches a 30-row tail and widens to 300, then 3000, then the full history only when the merge can't align.

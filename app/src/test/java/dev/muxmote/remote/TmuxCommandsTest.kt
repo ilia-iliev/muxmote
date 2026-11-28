@@ -47,9 +47,9 @@ class TmuxCommandsTest(kind: String) {
   fun nonAsciiSessionNamesListAndTarget() = runBlocking {
     shell.startSession(session)
     assertEquals(listOf(session), tmux.sessions().map { it.name })
-    tmux.resize(session, 30, 10)
+    tmux.resize(tmux.windowId(session), 30, 10)
     assertEquals("30x10", shell.windowSize(session))
-    tmux.restoreSize(session)
+    tmux.restoreSize(tmux.windowId(session))
   }
 
   @Test

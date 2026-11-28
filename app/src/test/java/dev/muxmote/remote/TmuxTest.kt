@@ -100,6 +100,13 @@ class TmuxTest(kind: String) {
   }
 
   @Test
+  fun windowIdOfMissingSessionFails() = runBlocking {
+    shell.startSession("other")
+    val e = assertThrows(CommandFailed::class.java) { runBlocking { tmux.windowId(session) } }
+    assertEquals("can't find session: $session", e.message)
+  }
+
+  @Test
   fun submitPastesMultilineTextAndPressesEnter() = runBlocking {
     startSession()
     type("echo \"it's\"\necho two", "two")
@@ -125,7 +132,7 @@ class TmuxTest(kind: String) {
     startSession()
     type("seq 1 1900 | sed 's/$/ ${"x".repeat(40)}/'", "1900 ${"x".repeat(40)}")
     // Rewrapping to the phone width doubles the rows and pushes the scrollback past its limit, as on a real first open.
-    tmux.resize(session, 30, 20)
+    tmux.resize(tmux.windowId(session), 30, 20)
     val snap = fullSnapshot()
     assertTrue(snap.historySize > 3500)
     assertEquals(snap.historySize, snap.history.size)
@@ -148,11 +155,11 @@ class TmuxTest(kind: String) {
   @Test
   fun resizeAndRestore() = runBlocking {
     startSession()
-    tmux.resize(session, 30, 10)
+    tmux.resize(tmux.windowId(session), 30, 10)
     assertEquals("30x10", shell.windowSize(session))
     // The PC's client shows the space around the smaller window blank instead of dotted.
     assertTrue("fill-character \" \"" in shell.windowOptions(session))
-    tmux.restoreSize(session)
+    tmux.restoreSize(tmux.windowId(session))
     assertFalse(shell.sizePinned(session))
     assertFalse("fill-character" in shell.windowOptions(session))
   }
@@ -213,14 +220,14 @@ class TmuxTest(kind: String) {
     val mirror = PaneMirror(tmux, session, PaneState())
     wide(1, 60)
     mirror.sync()
-    tmux.resize(session, 30, 20)
+    tmux.resize(tmux.windowId(session), 30, 20)
     mirror.sync()
     assertEquals((1..60).toList(), mirror.wideNumbers())
     assertTrue(mirror.state.lines.all { it.text.length <= 30 })
     assertTrue(mirror.wrapped() >= 60)
     wide(61, 80)
     mirror.sync()
-    tmux.resize(session, 60, 20)
+    tmux.resize(tmux.windowId(session), 60, 20)
     mirror.sync()
     assertEquals((1..80).toList(), mirror.wideNumbers())
     assertEquals(0, mirror.wrapped())
@@ -237,7 +244,7 @@ class TmuxTest(kind: String) {
     assertTrue(mirror.state.screen.any { it.text == "ALT" })
     val history = mirror.state.history
     // tmux clips the history while the alternate screen is on and reflows it when it leaves.
-    tmux.resize(session, 30, 20)
+    tmux.resize(tmux.windowId(session), 30, 20)
     mirror.sync()
     assertEquals(history, mirror.state.history)
     type("", "back")

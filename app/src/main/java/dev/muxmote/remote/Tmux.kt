@@ -53,9 +53,18 @@ class Tmux(private val shell: Shell) {
     return out.lines().filter { it.isNotBlank() }.map { parseSession(it) }.sortedByDescending { it.activity }
   }
 
-  /** Also blanks the space the attached clients show around the smaller window, which tmux fills with dots. */
-  suspend fun resize(session: String, cols: Int, rows: Int) {
+  /**
+   * The id of the session's current window, such as `@3`. It stays with the window when the PC switches to another one.
+   * display alone prints a blank line for a missing session, so has-session makes it fail.
+   */
+  suspend fun windowId(session: String): String {
     val t = target(session)
+    return sh("$TMUX has-session -t $t \\; display -p -t $t '#{window_id}'").trim()
+  }
+
+  /** Sizes the window with id [window]. Also blanks the space the attached clients show around it, which tmux fills with dots. */
+  suspend fun resize(window: String, cols: Int, rows: Int) {
+    val t = quote(window)
     sh("$TMUX resize-window -t $t -x $cols -y $rows \\; set-option -w -t $t fill-character ' '")
   }
 
@@ -70,9 +79,9 @@ class Tmux(private val shell: Shell) {
     return sh("cd $dir && $TMUX new-session -d -P -F '#{session_name}' -c \"\$PWD\"").trim()
   }
 
-  /** Hands the window size back to the attached clients. */
-  suspend fun restoreSize(session: String) {
-    val t = target(session)
+  /** Hands the size of the window with id [window] back to the attached clients. */
+  suspend fun restoreSize(window: String) {
+    val t = quote(window)
     sh("$TMUX set-option -wu -t $t window-size \\; set-option -wu -t $t fill-character")
   }
 
