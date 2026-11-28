@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -27,11 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -41,11 +46,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.muxmote.data.Host
 import dev.muxmote.data.Opened
+import kotlin.math.abs
 import kotlinx.coroutines.isActive
 
-private data class TabDrag(val from: Int, val center: Float, val pointer: Float)
+private data class TabDrag(val from: Int, val start: Float, val center: Float, val pointer: Float)
 
-/** Long-press to reorder; ordinary swipes still scroll the bar. Commit only on release. */
+/**
+ * Long-press opens the tab's menu, and dragging past the touch slop closes it and reorders; ordinary swipes still scroll the bar. The
+ * order commits only on release. The menu opens on the press because a release in place is consumed by the tab's click.
+ */
 @Composable
 internal fun SessionTabs(
   tabs: List<Opened>,
@@ -55,15 +64,19 @@ internal fun SessionTabs(
   scroll: ScrollState,
   onSwitch: (Opened) -> Unit,
   onReorder: (List<Opened>) -> Unit,
+  onKill: (Opened) -> Unit,
 ) {
   val bounds = remember(tabs) { mutableStateMapOf<Int, Rect>() }
   var drag by remember(tabs) { mutableStateOf<TabDrag?>(null) }
   var viewport by remember { mutableStateOf(Rect.Zero) }
+  var menu by remember { mutableStateOf<Opened?>(null) }
   val reorder by rememberUpdatedState(onReorder)
   val density = LocalDensity.current
   val edge = with(density) { 32.dp.toPx() }
   val step = with(density) { 8.dp.toPx() }
   val gap = with(density) { 4.dp.toPx() }
+  val slop = LocalViewConfiguration.current.touchSlop
+  val haptics = LocalHapticFeedback.current
   fun targetFor(active: TabDrag) = dragTarget(
     active.from, active.center,
     tabs.indices.map { bounds[it]?.center?.x ?: Float.POSITIVE_INFINITY },
@@ -108,7 +121,9 @@ internal fun SessionTabs(
           }.pointerInput(tabs, i) {
             detectDragGesturesAfterLongPress(
               onDragStart = { position ->
-                bounds[i]?.let { drag = TabDrag(i, it.center.x, it.left + position.x) }
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                bounds[i]?.let { drag = TabDrag(i, it.center.x, it.center.x, it.left + position.x) }
+                menu = tab
               },
               onDragCancel = { drag = null },
               onDragEnd = {
@@ -120,7 +135,7 @@ internal fun SessionTabs(
               },
               onDrag = { change, amount ->
                 change.consume()
-                drag = drag?.let { it.copy(center = it.center + amount.x, pointer = it.pointer + amount.x) }
+                drag = drag?.let { it.copy(center = it.center + amount.x, pointer = it.pointer + amount.x) }?.also { if (abs(it.center - it.start) >= slop) menu = null }
               },
             )
           }) {
@@ -138,6 +153,7 @@ internal fun SessionTabs(
                 customActions = buildList {
                   if (i > 0) add(CustomAccessibilityAction("Move left") { move(i, i - 1); true })
                   if (i < tabs.lastIndex) add(CustomAccessibilityAction("Move right") { move(i, i + 1); true })
+                  add(CustomAccessibilityAction("Kill session") { onKill(tab); true })
                 }
               },
             ) {
@@ -145,6 +161,12 @@ internal fun SessionTabs(
                 if (tab in done) StatusDot(MaterialTheme.colorScheme.primary)
                 Text(label, style = MaterialTheme.typography.labelLarge, fontFamily = FontFamily.Monospace, fontWeight = if (selected) FontWeight.Bold else null, maxLines = 1)
               }
+            }
+            DropdownMenu(expanded = menu == tab, onDismissRequest = { menu = null }) {
+              DropdownMenuItem(text = { Text("Kill session") }, onClick = {
+                menu = null
+                onKill(tab)
+              })
             }
           }
         }

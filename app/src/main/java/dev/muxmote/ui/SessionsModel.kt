@@ -41,6 +41,13 @@ class SessionsModel(private val tmux: (Host) -> Tmux, private val scope: Corouti
     hosts[tab.hostId] = HostState.Loaded(remaining)
   }
 
+  /** Kills [session] on [host] and drops its tab. Returns why it failed, or null. */
+  suspend fun kill(host: Host, session: String): String? {
+    val error = remote { tmux(host).kill(session) }
+    if (error == null) remove(Opened(host.id, session))
+    return error
+  }
+
   /** The loaded sessions of [list], in host and tmux order. */
   fun opened(list: List<Host>) = list.flatMap { host -> (hosts[host.id] as? HostState.Loaded)?.sessions.orEmpty().map { Opened(host.id, it.name) } }
 

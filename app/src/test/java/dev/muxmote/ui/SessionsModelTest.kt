@@ -15,6 +15,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -104,6 +105,27 @@ class SessionsModelTest {
     model.remove(Opened(pc.id, "build"))
     assertEquals(listOf("other"), sessions(pc))
     assertEquals(listOf("build"), sessions(laptop))
+  }
+
+  @Test
+  fun killEndsTheSessionAndDropsItsTab() = runBlocking {
+    shells.getValue(pc).startSession("build")
+    shells.getValue(pc).startSession("other")
+    model.refresh(listOf(pc))
+    time.until { !model.refreshing }
+    assertNull(model.kill(pc, "build"))
+    assertEquals(listOf("other"), sessions(pc))
+    assertEquals(listOf("other"), Tmux(shells.getValue(pc)).sessions().map { it.name })
+  }
+
+  @Test
+  fun failedKillKeepsTheTab() = runBlocking {
+    shells.getValue(pc).startSession("build")
+    model.refresh(listOf(pc))
+    time.until { !model.refreshing }
+    tmux = { Tmux(Shell { _, _ -> throw IOException("No route to host") }) }
+    assertEquals("No route to host", model.kill(pc, "build"))
+    assertEquals(listOf("build"), sessions(pc))
   }
 
   @Test

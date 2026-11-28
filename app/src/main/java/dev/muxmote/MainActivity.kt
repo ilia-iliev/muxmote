@@ -82,8 +82,19 @@ private fun App(app: MuxmoteApp) {
     onDispose { current?.let(finished::left) }
   }
   BackHandler(settings) { settings = false }
+  fun leave(tab: Opened) {
+    if (open == tab) open = sessions.opened(hosts).firstOrNull()
+  }
+  suspend fun kill(tab: Opened): String? {
+    val error = sessions.kill(hosts.first { it.id == tab.hostId }, tab.session)
+    if (error == null) {
+      app.windows.remove(tab)
+      leave(tab)
+    }
+    return error
+  }
 
-  val topBar = @Composable { SessionBar(tabs, hosts, sessions.failures(hosts), finished.done, current, tabScroll, onSwitch = { open = it }, onReorder = { app.settings.tabOrder.value = it }, onSettings = { settings = true }) }
+  val topBar = @Composable { SessionBar(tabs, hosts, sessions.failures(hosts), finished.done, current, tabScroll, onSwitch = { open = it }, onReorder = { app.settings.tabOrder.value = it }, onKill = ::kill, onSettings = { settings = true }) }
   Box {
     when {
       settings -> SettingsScreen(app, onBack = { settings = false })
@@ -91,7 +102,7 @@ private fun App(app: MuxmoteApp) {
       host != null && current != null -> key(host, current) {
         TerminalScreen(app, host, current.session, topBar, onSent = { finished.sent(current) }, onNew = { open = Opened(host.id, it) }, onClosed = {
           sessions.remove(current)
-          if (open == current) open = sessions.opened(hosts).firstOrNull()
+          leave(current)
         })
       }
       else -> SessionsScreen(app, sessions, topBar, onSettings = { settings = true })

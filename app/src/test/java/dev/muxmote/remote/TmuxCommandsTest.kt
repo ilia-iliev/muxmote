@@ -53,6 +53,14 @@ class TmuxCommandsTest(kind: String) {
   }
 
   @Test
+  fun killEndsOnlyTheExactSession() = runBlocking {
+    shell.startSession(session)
+    shell.startSession("${session}2")
+    tmux.kill(session)
+    assertEquals(listOf("${session}2"), tmux.sessions().map { it.name })
+  }
+
+  @Test
   fun keysMayStartWithADash() = runBlocking {
     shell.startSession(session)
     tmux.keys(session, listOf("-x"))

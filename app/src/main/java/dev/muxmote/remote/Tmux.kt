@@ -79,6 +79,11 @@ class Tmux(private val shell: Shell) {
     return sh("cd $dir && $TMUX new-session -d -P -F '#{session_name}' -c \"\$PWD\"").trim()
   }
 
+  /** Ends the session with every window and process in it. */
+  suspend fun kill(session: String) {
+    sh("$TMUX kill-session -t ${target(session)}")
+  }
+
   /** Hands the size of the window with id [window] back to the attached clients. */
   suspend fun restoreSize(window: String) {
     val t = quote(window)
