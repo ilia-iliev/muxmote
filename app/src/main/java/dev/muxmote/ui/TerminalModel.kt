@@ -65,6 +65,7 @@ class TerminalModel(
   private val windows: PhoneWindows,
   /** Shown until the cache loads, so a session in memory draws on the first frame. */
   initial: List<Line>,
+  private val draft: Draft,
 ) {
   private val session = tab.session
   private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -117,7 +118,21 @@ class TerminalModel(
     wake.trySend(Unit)
   }
 
-  fun submit(text: String) = send { tmux.submit(session, text) }
+  fun submitDraft(onSent: () -> Unit) {
+    if (draft.sending) return
+    val text = draft.field.text.toString()
+    val replacing = draft.replacing
+    draft.sending = true
+    send {
+      try {
+        tmux.submit(session, text, replacing)
+        draft.sent(text)
+      } finally {
+        draft.sending = false
+      }
+    }
+    onSent()
+  }
 
   fun keys(shortcut: Shortcut) = send { tmux.keys(session, shortcut.keys.split(' ').filter { it.isNotBlank() }) }
 
@@ -136,9 +151,12 @@ class TerminalModel(
     return result
   }
 
-  private suspend fun sync(mirror: PaneMirror, size: Grid): String? {
+  private suspend fun sync(mirror: PaneMirror, size: Grid): String? = sends.withLock {
     val resizeError = remote { fit(size) }
-    return remote { if (mirror.sync()) lines = mirror.state.lines } ?: resizeError
+    remote {
+      if (mirror.sync()) lines = mirror.state.lines
+      draft.sync(mirror.input)
+    } ?: resizeError
   }
 
   /** A capture failure alone isn't enough: a network or command error must not close the tab. */

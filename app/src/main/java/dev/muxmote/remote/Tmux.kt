@@ -3,6 +3,7 @@ package dev.muxmote.remote
 import dev.muxmote.term.Ansi
 import dev.muxmote.term.Line
 import dev.muxmote.term.MAX_HISTORY
+import kotlinx.coroutines.delay
 
 // Non-interactive shells often miss user-installed binaries.
 private const val PATH_PREFIX = "PATH=\"\$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH\"\n"
@@ -35,6 +36,7 @@ data class Snapshot(
   val alternate: Boolean,
   val history: List<Line>,
   val screen: List<Line>,
+  val input: PaneInput?,
 ) {
   /** True when [history] holds as much of the scrollback as a sync keeps. */
   val complete: Boolean
@@ -91,26 +93,58 @@ class Tmux(private val shell: Shell) {
   }
 
   /** Fetches at least [rows] of history. Returns null when the pane is unchanged since the sync that produced [previousHash]. */
-  suspend fun snapshot(session: String, knownHistory: Int, previousHash: String, rows: Int): Snapshot? {
-    val vars = "T=${target(session)} KNOWN=$knownHistory PREV=${quote(previousHash)} ROWS=$rows MAX=$MAX_HISTORY\n"
+  suspend fun snapshot(session: String, knownHistory: Int, previousHash: String, rows: Int) =
+    capture(target(session), knownHistory, previousHash, rows, MAX_HISTORY)
+
+  private suspend fun capture(t: String, knownHistory: Int, previousHash: String, rows: Int, max: Int): Snapshot? {
+    val vars = "T=$t KNOWN=$knownHistory PREV=${quote(previousHash)} ROWS=$rows MAX=$max\n"
     return parseSnapshot(sh(vars + SNAPSHOT_SCRIPT))
   }
 
   /** A checksum of the visible rows, for telling whether the pane is still changing. */
   suspend fun screenHash(session: String) = sh("s=\$($TMUX capture-pane -p -t ${target(session)}) && printf %s \"\$s\" | cksum")
 
-  /** Pastes [text] (bracketed, so multi-line input stays one message) and presses Enter. */
-  suspend fun submit(session: String, text: String) {
-    val t = target(session)
+  /** Replaces a mirrored prompt if present, pastes [text] with bracketed paste, then presses Enter. */
+  suspend fun submit(session: String, text: String, replacing: PaneInput? = null) {
+    val current = replacing?.let { checkedPrompt(session, it) }
+    val t = current?.let { quote(it.pane) } ?: target(session)
+    if (current != null) {
+      if (current.text != text && current.text.isNotEmpty()) clearPrompt(t, current)
+      // Removing an imported draft should not accept a suggestion on the now empty prompt.
+      if (text.isEmpty()) return
+    }
+    // Submit an unchanged draft in place: the client's buffer may have whitespace tmux couldn't see.
+    val payload = if (current?.text == text) "" else text
     // A buffer per command, so overlapping submits don't paste each other's text.
     val b = "muxmote-\$\$"
     val paste = "$TMUX load-buffer -b $b - && $TMUX paste-buffer -p -d -b $b -t $t && "
-    sh((if (text.isEmpty()) "" else paste) + "$TMUX send-keys -t $t Enter", text)
+    sh((if (payload.isEmpty()) "" else paste) + "$TMUX send-keys -t $t Enter", payload)
+  }
+
+  private suspend fun prompt(t: String) = capture(t, 0, "", 0, 0)?.input
+
+  private suspend fun checkedPrompt(session: String, replacing: PaneInput): PaneInput {
+    val current = prompt(target(session))
+    check(current != null && current.pane == replacing.pane && current.command == replacing.command) { "The terminal prompt is no longer active" }
+    return current
+  }
+
+  private suspend fun clearPrompt(t: String, current: PaneInput) {
+    sendKeys(t, current.clearKeys())
+    // Don't paste or press Enter if a custom key binding didn't clear the old draft.
+    repeat(4) {
+      val cleared = prompt(t)
+      if (cleared?.command == current.command && cleared.text.isEmpty()) return
+      delay(50)
+    }
+    error("Couldn't clear the terminal draft")
   }
 
   /** Sends tmux key names such as `Escape`, `C-d` or `PPage`. */
-  suspend fun keys(session: String, keys: List<String>) {
-    sh("$TMUX send-keys -t ${target(session)} -- " + keys.joinToString(" ") { quote(it) })
+  suspend fun keys(session: String, keys: List<String>) = sendKeys(target(session), keys)
+
+  private suspend fun sendKeys(t: String, keys: List<String>) {
+    sh("$TMUX send-keys -t $t -- " + keys.joinToString(" ") { quote(it) })
   }
 
   /** Writes [png] to a new file only the remote user can read and returns its path. */
@@ -141,11 +175,14 @@ class Tmux(private val shell: Shell) {
     if (rows[0] == "=") return null
     val requested = rows[0].substringBefore(' ').toInt()
     val hash = rows[0].substringAfter(' ')
-    val (historySize, historyLimit, height, width, alternate) = rows[1].split(' ').map { it.toInt() }
+    val meta = rows[1].split(' ', limit = 11)
+    val (historySize, historyLimit, height, width, alternate) = meta.take(5).map { it.toInt() }
     val historyRows = minOf(historySize, requested)
     // Command substitution strips trailing blank rows, so pad them back.
     val captured = rows.drop(2) + List(maxOf(0, historyRows + height - (rows.size - 2))) { "" }
     val lines = Ansi.parse(captured)
-    return Snapshot(hash, historySize, historyLimit, width, alternate == 1, lines.take(historyRows), lines.drop(historyRows).take(height))
+    val screen = lines.drop(historyRows).take(height)
+    val input = if (meta[9] == "0") paneInput(meta[5], meta[10], meta[6].toInt(), meta[7].toInt(), meta[8] == "1", screen) else null
+    return Snapshot(hash, historySize, historyLimit, width, alternate == 1, lines.take(historyRows), screen, input)
   }
 }

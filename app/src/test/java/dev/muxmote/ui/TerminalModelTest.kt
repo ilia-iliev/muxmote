@@ -1,8 +1,10 @@
 package dev.muxmote.ui
 
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import dev.muxmote.data.Opened
 import dev.muxmote.data.Shortcut
 import dev.muxmote.remote.CommandFailed
+import dev.muxmote.remote.awaitRow
 import dev.muxmote.remote.LocalShell
 import dev.muxmote.remote.Shell
 import dev.muxmote.remote.Tmux
@@ -68,10 +70,16 @@ class TerminalModelTest {
   private val locks = SessionLocks()
   private val lock = locks[tab.hostId, session]
   private val windows = PhoneWindows(locks, appScope)
+  private val draft = Drafts()[tab]
   private val model = newModel()
 
   /** Another model on the same session, as after a tab switch and back or a recreated activity. */
-  private fun newModel() = TerminalModel(tmux, tab, lock, { load() }, { saved = it }, appScope, windows, emptyList()).apply { resize(Grid(30, 10)) }
+  private fun newModel() = TerminalModel(tmux, tab, lock, { load() }, { saved = it }, appScope, windows, emptyList(), draft).apply { resize(Grid(30, 10)) }
+
+  private fun submit(text: String) {
+    draft.field.setTextAndPlaceCursorAtEnd(text)
+    model.submitDraft {}
+  }
 
   private fun texts() = model.lines.map { it.text }
 
@@ -125,9 +133,64 @@ class TerminalModelTest {
   fun submittedTextShowsUpBeforeTheNextPoll() = runBlocking {
     resumeAndSync()
     val polls = captures()
-    model.submit("echo hi-$((6*7))")
+    submit("echo hi-$((6*7))")
     time.until(upTo = time.now + POLL_MS - 1) { "hi-42" in texts() }
     assertEquals(polls + 1, captures())
+  }
+
+  @Test
+  fun desktopDraftCanBeEditedAndReplaced() = runBlocking {
+    desktopDraft()
+    resumeAndSync()
+    assertEquals("echo desktop", draft.field.text.toString())
+    submit("echo phone")
+    time.until(upTo = time.now + POLL_MS) { texts().any { it.startsWith("phone") } || model.error != null }
+    assertNull(model.error)
+    assertEquals("", draft.field.text.toString())
+    assertFalse(texts().any { "desktop" in it })
+  }
+
+  @Test
+  fun pollingDoesNotOverwritePhoneEdits() = runBlocking {
+    desktopDraft()
+    resumeAndSync()
+    draft.field.setTextAndPlaceCursorAtEnd("phone edits")
+    local.run("tmux send-keys -t ${target(session)} End \\; send-keys -t ${target(session)} -l ' more'")
+    time.until(upTo = time.now + POLL_MS) { "❯ echo desktop more" in texts() }
+    assertEquals("phone edits", draft.field.text.toString())
+  }
+
+  @Test
+  fun deletingImportedDraftClearsItWithoutPressingEnter() = runBlocking {
+    desktopDraft()
+    resumeAndSync()
+    submit("")
+    time.until(upTo = time.now + POLL_MS) { texts().none { "desktop" in it } || model.error != null }
+    assertNull(model.error)
+    assertEquals(1, texts().count { it == "❯" })
+  }
+
+  @Test
+  fun changingPanesDoesNotSendAnImportedDraftToTheNewPane() = runBlocking {
+    desktopDraft()
+    resumeAndSync()
+    local.run("tmux new-window -t ${target(session)}")
+    submit("echo phone")
+    time.until { !draft.sending }
+    assertEquals("The terminal prompt is no longer active", model.error)
+    assertEquals("echo phone", draft.field.text.toString())
+    assertEquals(0, count("send-keys"))
+  }
+
+  /** Readline with the same screen layout and single-line editing keys as Claude's input field. */
+  private suspend fun desktopDraft() {
+    val rule = "─".repeat(29)
+    val prompt = "$rule\\n\\[\\e7\\e[B\\r$rule\\e8\\]❯ "
+    val command = "PS1=${quote(prompt)} INPUTRC=/dev/null HISTFILE=/dev/null exec -a claude bash --noprofile --norc -i"
+    local.run("tmux respawn-pane -k -t ${target(session)} ${quote("bash -c " + quote(command))}")
+    local.awaitRow(session, "❯")
+    local.run("tmux send-keys -t ${target(session)} -l 'echo desktop' \\; send-keys -t ${target(session)} Left Left")
+    local.awaitRow(session, "❯ echo desktop")
   }
 
   @Test
@@ -349,10 +412,13 @@ class TerminalModelTest {
   fun sendsArriveInCallOrder() = runBlocking {
     resumeAndSync()
     // cat echoes the typed line, then prints it.
-    model.submit("exec cat")
+    submit("exec cat")
+    time.until { !draft.sending }
+    before = { if ("'k'" in it) delay(50) }
     repeat(5) {
       model.keys(Shortcut("k", "k $it"))
-      model.submit("p$it")
+      submit("p$it")
+      time.until(upTo = time.now + AFTER_INPUT_MS) { !draft.sending }
     }
     val typed = Regex("k\\dp\\d")
     time.until(upTo = time.now + 2 * POLL_MS) { texts().count { typed.matches(it) } == 10 }

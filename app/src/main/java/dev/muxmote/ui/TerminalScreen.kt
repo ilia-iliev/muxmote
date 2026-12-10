@@ -36,7 +36,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
@@ -88,6 +87,7 @@ import dev.muxmote.data.Opened
 import dev.muxmote.data.Shortcut
 import dev.muxmote.remote.RemoteFiles
 import dev.muxmote.term.Line
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -96,13 +96,18 @@ import kotlinx.coroutines.withContext
 @Composable
 fun TerminalScreen(app: MuxmoteApp, host: Host, session: String, topBar: @Composable () -> Unit, onSent: () -> Unit, onNew: (String) -> Unit, onClosed: () -> Unit) {
   val tab = Opened(host.id, session)
-  val model = remember { TerminalModel(app.tmux(host), tab, app.sessionLocks[host.id, session], { app.paneCache.load(host, session) }, { app.paneCache.save(host, session, it) }, app.scope, app.windows, app.paneCache.peek(host, session)?.lines.orEmpty()) }
+  val draft = remember { app.drafts[tab] }
+  val text = draft.field
+  // Sends outlive the screen, but their edits to the text field must still run on the UI thread.
+  val model = remember {
+    val scope = CoroutineScope(app.scope.coroutineContext + Dispatchers.Main.immediate)
+    TerminalModel(app.tmux(host), tab, app.sessionLocks[host.id, session], { app.paneCache.load(host, session) }, { app.paneCache.save(host, session, it) }, scope, app.windows, app.paneCache.peek(host, session)?.lines.orEmpty(), draft)
+  }
   val shortcuts by app.settings.shortcuts.flow.collectAsState()
   val fontSize by app.settings.fontSize.flow.collectAsState()
   val resumed = isResumed()
   val input = remember { FocusRequester() }
   val keyboard = LocalSoftwareKeyboardController.current
-  val text = remember { app.drafts[tab] }
   val scope = rememberCoroutineScope()
   val resolver = LocalContext.current.contentResolver
   val attach = { uri: Uri ->
@@ -128,7 +133,7 @@ fun TerminalScreen(app: MuxmoteApp, host: Host, session: String, topBar: @Compos
     snapshotFlow { text.text.toString() to text.selection.end }
       .collect { (new, cursor) ->
         // The typed @ stays, so the path goes right after it.
-        if (typedMention(old, new, cursor)) pickFile { text.insert("$it ") }
+        if (!draft.isMirrored(new) && typedMention(old, new, cursor)) pickFile { text.insert("$it ") }
         old = new
       }
   }
@@ -172,15 +177,7 @@ fun TerminalScreen(app: MuxmoteApp, host: Host, session: String, topBar: @Compos
         ShortcutBar(shortcuts, model::keys, { scope.launch { model.newSession(host.directory)?.let(onNew) } }, { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
           pickFile { text.insertWord("@$it") }
         }
-        InputBar(
-          text,
-          input,
-          {
-            model.submit(it)
-            onSent()
-          },
-          attach,
-        )
+        InputBar(draft, input, { model.submitDraft(onSent) }, attach)
       }
       mention?.let { insert ->
         FilePicker(
@@ -286,18 +283,15 @@ private fun KeyEvent.onEnter(submit: () -> Unit, newline: () -> Unit): Boolean {
 /** Sends the text; images from the keyboard (such as Gboard's clipboard) go to [onImage] instead. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun InputBar(text: TextFieldState, focus: FocusRequester, onSubmit: (String) -> Unit, onImage: (Uri) -> Unit) {
-  val submit = {
-    onSubmit(text.text.toString())
-    text.clearText()
-  }
+private fun InputBar(draft: Draft, focus: FocusRequester, onSubmit: () -> Unit, onImage: (Uri) -> Unit) {
+  val text = draft.field
   Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     TextField(
       state = text,
       modifier =
         Modifier.weight(1f)
           .focusRequester(focus)
-          .onPreviewKeyEvent { it.onEnter(submit) { text.insert("\n") } }
+          .onPreviewKeyEvent { it.onEnter(onSubmit) { text.insert("\n") } }
           .contentReceiver { content ->
             if (!content.hasMediaType(MediaType.Image)) return@contentReceiver content
             content.consume { item -> item.uri?.let(onImage) != null }
@@ -307,6 +301,6 @@ private fun InputBar(text: TextFieldState, focus: FocusRequester, onSubmit: (Str
       shape = FieldShape,
       colors = fieldColors(),
     )
-    FilledIconButton(onClick = submit, modifier = Modifier.size(56.dp)) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+    FilledIconButton(onClick = onSubmit, enabled = !draft.sending, modifier = Modifier.size(56.dp)) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
   }
 }

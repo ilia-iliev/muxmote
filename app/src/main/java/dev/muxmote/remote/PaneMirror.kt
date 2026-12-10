@@ -13,6 +13,8 @@ private const val TAIL = 30
 class PaneMirror(private val tmux: Tmux, private val session: String, initial: PaneState) {
   var state = initial
     private set
+  var input: PaneInput? = null
+    private set
 
   private var hash = ""
 
@@ -29,6 +31,7 @@ class PaneMirror(private val tmux: Tmux, private val session: String, initial: P
     state =
       if (snap.alternate) state.copy(screen = snap.screen)
       else PaneState((history ?: (state.history + snap.history)).takeLast(MAX_HISTORY), snap.screen, snap.historySize, snap.width)
+    input = snap.input
     hash = snap.hash
     return true
   }

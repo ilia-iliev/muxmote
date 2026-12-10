@@ -12,14 +12,14 @@ class DraftsTest {
   @Test
   fun aSessionGetsItsDraftBack() {
     val drafts = Drafts()
-    drafts[a].setTextAndPlaceCursorAtEnd("half typed")
-    assertEquals("half typed", drafts[a].text.toString())
+    drafts[a].field.setTextAndPlaceCursorAtEnd("half typed")
+    assertEquals("half typed", drafts[a].field.text.toString())
   }
 
   @Test
   fun eachSessionHasItsOwnDraft() {
     val drafts = Drafts()
-    drafts[a].setTextAndPlaceCursorAtEnd("for a")
-    assertEquals("", drafts[b].text.toString())
+    drafts[a].field.setTextAndPlaceCursorAtEnd("for a")
+    assertEquals("", drafts[b].field.text.toString())
   }
 }

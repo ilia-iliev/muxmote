@@ -29,7 +29,9 @@ Every feature in the spec is implemented.
   - JSch offers zlib compression, but Tailscale SSH offers none.
 - **Input:**
   - A text field. Send pastes the text as a bracketed paste through a per-command buffer (`muxmote-$$`), then presses Enter.
-  - An empty send presses Enter only. Only the Send button and hardware Enter send; the soft keyboard's Enter and Shift+Enter insert a newline (a pasted LF, which Claude Code and most TUIs read as a newline).
+  - An empty send presses Enter unless it deletes an imported draft. Only the Send button and hardware Enter send; the soft keyboard's Enter and Shift+Enter insert a newline (a pasted LF, which Claude Code and most TUIs read as a newline).
+  - The phone picks up visible drafts from Pi, Claude Code and Codex without overwriting phone edits. tmux exposes the screen, not the input buffer, so wraps come through as displayed and collapsed pastes aren't imported.
+  - Sending an imported draft checks that the same pane still has an editable prompt and clears it before pasting. If it can't clear the prompt, it keeps the phone text and shows an error.
   - Sends run in call order.
   - Each session keeps its unsent text in `Drafts` (app memory, not disk), so it survives tab switches and backgrounding but not a closed app.
   - The shortcut bar sends tmux key names with `send-keys --`.
