@@ -26,7 +26,7 @@ internal fun paneInput(pane: String, command: String, x: Int, y: Int, cursorVisi
     "pi" -> {
       // Pi hides the hardware cursor and draws its own inverted cell in the editor.
       if (!cursorVisible && cursorRow.runs.none { it.style.has(Attr.REVERSE) }) return null
-      if (!input.betweenRules()) return null
+      if (!input.betweenRules(allowStatus = true)) return null
       input.text()
     }
     "claude" -> {
@@ -49,13 +49,16 @@ private class PromptRows(private val screen: List<Line>, private val y: Int) {
   private var end = y + 1
   val rows get() = end - start
 
-  fun betweenRules(): Boolean {
-    val top = (y - 1 downTo 0).firstOrNull { lines[it].isBorder() } ?: return false
+  fun betweenRules(allowStatus: Boolean = false): Boolean {
+    val top = (y - 1 downTo 0).firstOrNull {
+      val line = lines[it]
+      line.isBorder() || (allowStatus && line.startsWith("── ") && line.endsWith('─'))
+    } ?: return false
     val bottom = (y + 1 until lines.size).firstOrNull { lines[it].isBorder() } ?: return false
     start = top + 1
     end = bottom
-    // Pi shows a line count in the border when part of the editor is offscreen.
-    return lines[top].isRule() && lines[bottom].isRule()
+    // Pi can embed a status in the top border. A line count there means the draft is clipped.
+    return !lines[top].isClippedBorder() && lines[bottom].isRule()
   }
 
   fun aboveFooter(): Boolean {
@@ -80,5 +83,7 @@ private class PromptRows(private val screen: List<Line>, private val y: Int) {
 
   private fun String.isRule() = length >= 3 && all { it == '─' }
 
-  private fun String.isBorder() = isRule() || (startsWith('─') && endsWith('─') && (" ↑ " in this || " ↓ " in this))
+  private fun String.isBorder() = isRule() || isClippedBorder()
+
+  private fun String.isClippedBorder() = startsWith('─') && endsWith('─') && (" ↑ " in this || " ↓ " in this)
 }

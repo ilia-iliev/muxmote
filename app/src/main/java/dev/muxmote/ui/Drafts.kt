@@ -20,16 +20,14 @@ class Draft {
   val field = TextFieldState()
   internal var sending by mutableStateOf(false)
   private var mirrored: PaneInput? = null
-  private var latest: PaneInput? = null
 
   internal val replacing
-    get() = mirrored?.takeIf { it.text.isNotEmpty() } ?: latest?.takeIf { it.text.isNotEmpty() }
+    get() = mirrored?.takeIf { it.text.isNotEmpty() }
 
   internal fun isMirrored(text: String) = text == mirrored?.text
 
   internal fun sync(input: PaneInput?) {
     if (sending) return
-    latest = input
     val text = field.text.toString()
     // Keep phone edits, and don't interpret an unrecognized screen as an empty prompt.
     if (text != mirrored?.text.orEmpty() || input == null) return
@@ -39,7 +37,6 @@ class Draft {
 
   internal fun sent(text: String) {
     mirrored = null
-    latest = null
     if (field.text.toString() == text) field.clearText()
   }
 }

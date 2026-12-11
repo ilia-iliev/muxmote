@@ -104,10 +104,15 @@ class Tmux(private val shell: Shell) {
   /** A checksum of the visible rows, for telling whether the pane is still changing. */
   suspend fun screenHash(session: String) = sh("s=\$($TMUX capture-pane -p -t ${target(session)}) && printf %s \"\$s\" | cksum")
 
-  /** Replaces a mirrored prompt if present, pastes [text] with bracketed paste, then presses Enter. */
+  /** Replaces a recognizable draft, pastes [text] with bracketed paste, then presses Enter. */
   suspend fun submit(session: String, text: String, replacing: PaneInput? = null) {
-    val current = replacing?.let { checkedPrompt(session, it) }
-    val t = current?.let { quote(it.pane) } ?: target(session)
+    val target = target(session)
+    // The first poll may not have reached the phone yet. Check the current pane before pasting.
+    val current = if (replacing != null || text.isNotEmpty()) prompt(target) else null
+    if (replacing != null) {
+      check(current != null && current.pane == replacing.pane && current.command == replacing.command) { "The terminal prompt is no longer active" }
+    }
+    val t = current?.let { quote(it.pane) } ?: target
     if (current != null) {
       if (current.text != text && current.text.isNotEmpty()) clearPrompt(t, current)
       // Removing an imported draft should not accept a suggestion on the now empty prompt.
@@ -122,12 +127,6 @@ class Tmux(private val shell: Shell) {
   }
 
   private suspend fun prompt(t: String) = capture(t, 0, "", 0, 0)?.input
-
-  private suspend fun checkedPrompt(session: String, replacing: PaneInput): PaneInput {
-    val current = prompt(target(session))
-    check(current != null && current.pane == replacing.pane && current.command == replacing.command) { "The terminal prompt is no longer active" }
-    return current
-  }
 
   private suspend fun clearPrompt(t: String, current: PaneInput) {
     sendKeys(t, current.clearKeys())

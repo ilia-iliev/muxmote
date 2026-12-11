@@ -18,6 +18,13 @@ class PaneInputTest {
   }
 
   @Test
+  fun piReadsDraftBelowWorkingIndicator() {
+    val working = "\u001b[38;2;151;118;229m── ⠹\u001b[39m \u001b[38;2;151;118;229mWorking ─────────────────"
+    val input = input("pi", 9, 3, rule, "Agent response", working, "\u001b[39mtest test\u001b[7m \u001b[0m", rule, "status", visible = false)
+    assertEquals("test test", input?.text)
+  }
+
+  @Test
   fun claudePlaceholderIsNotInput() {
     assertEquals("", input("claude", 2, 1, rule, "❯ \u001b[2mTry writing a test\u001b[0m", rule)?.text)
   }
@@ -32,6 +39,7 @@ class PaneInputTest {
   fun skipsHiddenAndCollapsedInput() {
     assertNull(input("claude", 4, 1, rule, "❯ [Pasted text #1 +3 lines]", rule))
     assertNull(input("pi", 4, 2, rule, "───── ↑ 3 more ─────", "text", rule))
+    assertNull(input("pi", 4, 2, rule, "── ⠹ Working ─ ↑ 3 more ─────", "text", rule))
     assertNull(input("claude", 4, 1, rule, "❯ text", rule, visible = false))
     assertNull(input("sh", 4, 1, rule, "❯ text", rule))
   }

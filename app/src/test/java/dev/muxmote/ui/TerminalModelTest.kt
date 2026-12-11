@@ -85,7 +85,7 @@ class TerminalModelTest {
 
   private fun count(command: String) = done.count { command in it }
 
-  private fun captures() = count("capture-pane")
+  private fun captures() = done.count { "capture-pane" in it && "MAX=0" !in it }
 
   /** What the screen does on resume. It sizes the window only when its layout changes, see [setUp]. */
   private fun resume() = screenScope.launch { model.poll() }
@@ -148,6 +148,15 @@ class TerminalModelTest {
     assertNull(model.error)
     assertEquals("", draft.field.text.toString())
     assertFalse(texts().any { "desktop" in it })
+  }
+
+  @Test
+  fun earlySendReplacesDesktopDraftEvenBeforeTheFirstPoll() = runBlocking {
+    desktopDraft()
+    submit("echo phone")
+    time.until(upTo = time.now + POLL_MS) { !draft.sending }
+    assertNull(model.error)
+    local.awaitRow(session, "❯ echo phone")
   }
 
   @Test
