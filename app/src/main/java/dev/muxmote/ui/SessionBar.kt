@@ -19,8 +19,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.muxmote.R
 import dev.muxmote.data.Host
 import dev.muxmote.data.Opened
 import dev.muxmote.remote.hostTag
@@ -55,13 +57,14 @@ private fun abbreviated(name: String): String {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SessionBar(tabs: List<Opened>, hosts: List<Host>, failures: List<Pair<Host, String>>, done: List<Opened>, current: Opened?, scroll: ScrollState, onSwitch: (Opened) -> Unit, onReorder: (List<Opened>) -> Unit, onKill: suspend (Opened) -> String?, onSettings: () -> Unit) {
+fun SessionBar(tabs: List<Opened>, hosts: List<Host>, failures: List<Pair<Host, String>>, done: List<Opened>, current: Opened?, scroll: ScrollState, onSwitch: (Opened) -> Unit, onReorder: (List<Opened>) -> Unit, onKill: suspend (Opened) -> String?, onConcepts: () -> Unit, onSettings: () -> Unit) {
   var showFailures by remember { mutableStateOf(false) }
   var killing by remember { mutableStateOf<Opened?>(null) }
   TopAppBar(
     title = { SessionTabs(tabs, hosts, done, current, scroll, onSwitch, onReorder, onKill = { killing = it }) },
     actions = {
       if (failures.isNotEmpty()) IconButton(onClick = { showFailures = true }) { StatusDot(MaterialTheme.colorScheme.error) }
+      if (hosts.isNotEmpty()) IconButton(onClick = onConcepts) { Icon(painterResource(R.drawable.ic_image), "Concepts") }
       IconButton(onClick = onSettings) { Icon(Icons.Filled.Settings, "Settings") }
     },
     colors = barColors(),

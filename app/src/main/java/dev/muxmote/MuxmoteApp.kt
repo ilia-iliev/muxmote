@@ -7,6 +7,7 @@ import dev.muxmote.data.PrefsStore
 import dev.muxmote.data.Settings
 import dev.muxmote.data.retainHosts
 import dev.muxmote.net.Tailscale
+import dev.muxmote.remote.Concepts
 import dev.muxmote.remote.SshShell
 import dev.muxmote.remote.Tmux
 import dev.muxmote.ui.Drafts
@@ -47,6 +48,8 @@ class MuxmoteApp : Application() {
   }
 
   fun tmux(host: Host) = Tmux(connections[host])
+
+  fun concepts(host: Host) = Concepts { connections[host].runBytes(it) }
 
   /** Called when the app comes back, so it doesn't wait out a connection that died while it was away. */
   fun reconnect() = connections.forEach(SshShell::reconnect)

@@ -73,7 +73,11 @@ class SshShell(address: String, private val user: String, private val knownHosts
   private var closed = false
   @Volatile private var stale = false
 
-  override suspend fun run(command: String, stdin: ByteArray): String =
+  override suspend fun run(command: String, stdin: ByteArray): String = execute(command, stdin) { it.decodeToString() }
+
+  suspend fun runBytes(command: String): ByteArray = execute(command, byteArrayOf()) { it }
+
+  private suspend fun <T> execute(command: String, stdin: ByteArray, decode: (ByteArray) -> T): T =
     withContext(Dispatchers.IO) {
       val session = session()
       val channel = session.openChannel("exec") as ChannelExec
@@ -93,7 +97,7 @@ class SshShell(address: String, private val user: String, private val knownHosts
         // JSch fills both streams from its own thread; polling keeps the wait cancellable.
         withTimeoutOrNull(TIMEOUT_MS.toLong()) { while (!channel.isClosed) delay(5) } ?: throw lost(session)
         when (channel.exitStatus) {
-          0 -> out.toByteArray().decodeToString()
+          0 -> decode(out.toByteArray())
           -1 -> throw ConnectionLost("Connection lost")
           else -> throw CommandFailed(channel.exitStatus, err.toString())
         }

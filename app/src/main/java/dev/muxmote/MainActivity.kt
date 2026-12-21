@@ -23,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import dev.muxmote.data.Opened
 import dev.muxmote.theme.MuxmoteTheme
+import dev.muxmote.ui.ConceptsScreen
 import dev.muxmote.ui.Finished
 import dev.muxmote.ui.SessionBar
 import dev.muxmote.ui.SessionsModel
@@ -66,6 +67,7 @@ private fun App(app: MuxmoteApp) {
   // Starts on the last session opened; hosts that fail to load add no tabs, and a dot in the bar says why.
   var open by rememberSaveable(stateSaver = OpenedSaver) { mutableStateOf(app.settings.last.value) }
   var settings by rememberSaveable { mutableStateOf(false) }
+  var concepts by rememberSaveable { mutableStateOf(false) }
   val host = open?.let { o -> hosts.find { it.id == o.hostId } }
   val current = open?.takeIf { host != null }
   val tabs = tabOrder(current, sessions.opened(hosts), savedTabOrder)
@@ -94,10 +96,11 @@ private fun App(app: MuxmoteApp) {
     return error
   }
 
-  val topBar = @Composable { SessionBar(tabs, hosts, sessions.failures(hosts), finished.done, current, tabScroll, onSwitch = { open = it }, onReorder = { app.settings.tabOrder.value = it }, onKill = ::kill, onSettings = { settings = true }) }
+  val topBar = @Composable { SessionBar(tabs, hosts, sessions.failures(hosts), finished.done, current, tabScroll, onSwitch = { open = it }, onReorder = { app.settings.tabOrder.value = it }, onKill = ::kill, onConcepts = { concepts = true }, onSettings = { settings = true }) }
   Box {
     when {
       settings -> SettingsScreen(app, onBack = { settings = false })
+      concepts && hosts.isNotEmpty() -> ConceptsScreen(app, hosts, host ?: hosts.first(), onBack = { concepts = false })
       // Keyed so switching sessions starts a fresh screen, and the old one saves its scrollback.
       host != null && current != null -> key(host, current) {
         TerminalScreen(app, host, current.session, topBar, onSent = { finished.sent(current) }, onNew = { open = Opened(host.id, it) }, onClosed = {

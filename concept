@@ -1,0 +1,129 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["playwright>=1.50,<2"]
+# ///
+"""Publish static snapshots for Muxmote. Nothing listens on a port."""
+
+import argparse
+import json
+import mimetypes
+import os
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from playwright.sync_api import sync_playwright
+
+GALLERY = Path.home() / ".local/share/muxmote/concepts"
+IMAGES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg", ".avif"}
+PAGES = {".htm", ".html"}
+ASSETS = PAGES | IMAGES | {".css", ".js", ".mjs", ".json", ".woff", ".woff2", ".ttf", ".otf", ".ico"}
+ORIGIN = "https://preview.invalid"
+LIMIT = 16 * 1024 * 1024
+
+
+def project_name():
+    root = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    return Path(root.stdout.strip()).name if root.returncode == 0 else Path.cwd().name
+
+
+def snapshot(source):
+    if source.is_symlink():
+        raise SystemExit(f"Not publishing a symlink: {source}")
+    if source.is_dir():
+        if (source / ".git").exists() or not (source / "index.html").is_file():
+            raise SystemExit("Use a dedicated concept directory with index.html, not a repository.")
+        paths = {}
+        for path in source.rglob("*"):
+            name = path.relative_to(source)
+            if any(part.startswith(".") or part == "node_modules" for part in name.parts):
+                continue
+            if path.is_symlink():
+                raise SystemExit(f"Not publishing a symlink: {path}")
+            if path.is_file() and path.suffix.lower() in ASSETS:
+                paths[name.as_posix()] = path
+    elif source.is_file() and source.suffix.lower() in PAGES:
+        paths = {"index.html": source}
+    elif source.is_file() and source.suffix.lower() in IMAGES:
+        paths = {"image" + source.suffix.lower(): source}
+    else:
+        raise SystemExit(f"Expected an HTML page, image or directory: {source}")
+
+    files = {}
+    if "index.html" not in paths:
+        files["index.html"] = f'''<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{{margin:0;background:#16191f}}img{{display:block;width:100%;height:100dvh;object-fit:contain}}</style>
+<img src="{next(iter(paths))}">'''.encode()
+    if len(paths) > 512 or sum(p.stat().st_size for p in paths.values()) + sum(map(len, files.values())) > LIMIT:
+        raise SystemExit("A snapshot can contain at most 512 files and 16 MiB.")
+    files.update((name, path.read_bytes()) for name, path in paths.items())
+    return files
+
+
+def thumbnail(browser, files):
+    # Render the same isolated files as the phone, not file:// or a live project server.
+    missing = set()
+
+    def respond(route):
+        url = urlsplit(route.request.url)
+        name = unquote(url.path[1:]) or "index.html"
+        if f"{url.scheme}://{url.netloc}" != ORIGIN or name not in files:
+            missing.add(name)
+            route.abort()
+            return
+        route.fulfill(body=files[name], content_type=mimetypes.guess_type(name)[0] or "application/octet-stream")
+
+    page = browser.new_page(viewport={"width": 400, "height": 520}, is_mobile=True, service_workers="block", offline=True)
+    page.context.route("**/*", respond)
+    page.goto(ORIGIN + "/index.html")
+    page.evaluate("document.fonts.ready")
+    preview = page.screenshot(type="jpeg", quality=75, animations="disabled")
+    page.close()
+    for name in sorted(missing):
+        print(f"Warning: {name!r} is not in this snapshot. Bundle required assets with index.html.", file=sys.stderr)
+    return preview
+
+
+def publish(browser, source, project, title):
+    files = snapshot(source)
+    preview = thumbnail(browser, files)
+    uid = uuid.uuid4().hex
+    with ZipFile(GALLERY / f"{uid}.zip", "x", compression=ZIP_DEFLATED) as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    (GALLERY / f"{uid}.jpg").write_bytes(preview)
+    # One append after both files are complete. Readers request only new lines.
+    item = dict(id=uid, project=project, title=title, created=int(time.time() * 1000))
+    with (GALLERY / "index.jsonl").open("ab", buffering=0) as index:
+        index.write((json.dumps(item) + "\n").encode())
+    print(f"Muxmote → Concepts → {project} → {title}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["publish"])
+    parser.add_argument("sources", nargs="+", type=Path, help="HTML, image, or dedicated directory with index.html")
+    parser.add_argument("--project", default=project_name())
+    parser.add_argument("--title")
+    args = parser.parse_args()
+    os.umask(0o077)
+    GALLERY.mkdir(parents=True, exist_ok=True)
+    chrome = shutil.which("google-chrome") or shutil.which("chromium")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=chrome, chromium_sandbox=True)
+        for i, source in enumerate(args.sources, 1):
+            title = args.title or (source.absolute().name if source.is_dir() else source.stem)
+            if args.title and len(args.sources) > 1:
+                title += f" · {i}"
+            publish(browser, source, args.project, title)
+        browser.close()
+
+
+if __name__ == "__main__":
+    main()
